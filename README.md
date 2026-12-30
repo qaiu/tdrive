@@ -28,7 +28,9 @@ bash scripts/package.sh windows amd64
 # bash scripts/package.sh darwin arm64
 ```
 
-启动桌面包后点击浏览器授权。桌面端支持目录管理、多选上传和另存下载，保存时请选择未被占用的文件名。登录票据存入系统凭证库，凭证库不可用时仅在当前会话使用。移动端的原生预览、缩略图、同步及分段下载尚未移植到桌面。网页开发服务器没有原生桥接，无法单独登录。
+启动桌面包后点击浏览器授权。桌面端支持目录管理、多选上传和多线程下载，默认保存到系统下载目录，重名自动编号。登录票据存入系统凭证库，凭证库不可用时仅在当前会话使用。桌面端可生成图片、视频及 PDF 缩略图并打开媒体、PDF 和文本。视频编码支持取决于系统 WebView。在「我的」可开启每次询问保存位置，设置单文件下载线程（默认 4 路，最多 16 路）和分段失败重试次数（默认 2 次，范围 0–5）。大于 2 MiB 的文件按 2 MiB 分段，不支持 Range 或分段失败会退回单流。Office 文字提取仍限 Android。
+
+在「我的」选择同步源及下载目录。在首页确认后，将源目录单向上传至当前网盘目录，跳过点号开头的项目、符号链接和同名同大小文件。同名不同大小保留副本，不删除文件。退出登录会清除目录设置。网页开发服务器没有原生桥接，无法单独登录。
 
 Android 需要 JDK 17、Gradle 8.9 和 Android SDK 35。每次修改前端后先生成本地单页资源。
 
@@ -43,9 +45,9 @@ gradle assembleDebug
 
 ## 发布
 
-在含此工作流的提交上创建标签并发布 GitHub Release（包括预发布），Actions 构建 Windows、Linux、macOS 各 amd64 和 arm64 版本，以及 Android 通用 APK。全部成功后把 7 个包和 SHA256SUMS.txt 附到同一 Release。重复运行会替换同名附件。构建失败时可从成功的任务下载单独的 Actions artifact。
+推送 main 仅构建。推送 v 开头的标签会自动创建 Release，手动发布 GitHub Release（包括预发布）也会触发构建。Actions 构建 Windows、Linux、macOS 各 amd64 和 arm64 版本，以及 Android 通用 APK。全部成功后把 7 个包和 SHA256SUMS.txt 附到同一 Release。重复运行会替换同名附件。构建失败时可从成功的任务下载单独的 Actions artifact。
 
-在 Actions → TDrive binaries 手动运行时，留空 tag 只生成构建产物。输入已有 Release 的标签可重新构建并更新附件。请仅使用可信代码的标签，发布前核对版本号和 Android versionCode。
+在 Actions → Release 手动运行时，留空 tag 只生成构建产物。输入新版本号会从所选提交创建标签和 Release。输入已有标签可重新构建并更新附件。请仅使用可信代码的标签，发布前核对版本号和 Android versionCode。
 
 Android 正式签名需要以下仓库 Secrets。未配置密钥时仅生成明确标注 debug 的临时签名测试 APK，不能保证覆盖旧版。请保管好自己的签名密钥。
 

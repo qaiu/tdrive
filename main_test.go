@@ -18,3 +18,9 @@ func TestDisplayNames(t *testing.T) {
 		t.Fatal("unsafe save name")
 	}
 }
+
+func TestSyncMatch(t *testing.T) {
+	if !sameSize(Obj{"size": float64(321)}, 321) || !sameSize(Obj{"size": "321"}, 321) || sameSize(nil, 0) || sameSize(Obj{"size": 123}, 321) {
+		t.Fatal("size match")
+	}
+}

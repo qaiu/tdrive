@@ -7,6 +7,7 @@ export GOOS="$platform" GOARCH="$arch"
 name="TDrive-$platform-$arch"
 case "$platform" in
   windows)
+    env -u GOOS -u GOARCH go run github.com/tc-hib/go-winres@v0.3.3 make --in scripts/winres.json --arch "$arch"
     CGO_ENABLED=0 go build -trimpath -tags desktop,production -ldflags="-s -w -H windowsgui" -o "out/$name.exe" .
     (cd out && rm -f "$name.zip" && zip -q "$name.zip" "$name.exe" && rm "$name.exe")
     ;;

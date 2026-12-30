@@ -15,7 +15,13 @@ import { size } from "../services/formats";
     </button>
     <div class="line" v-for="job in s.jobs.filter((j) => j.kind === s.kind)">
       {{ job.name
-      }}<small>{{ job.state }}　{{ job.bytes ? size(job.bytes) : "" }}</small>
+      }}<small
+        >{{ job.state }}　{{ job.bytes ? size(job.bytes) : ""
+        }}{{ job.total > 0 ? " / " + size(job.total) : "" }}
+        <template v-if="job.state === '传输中' && job.workers">
+          · {{ job.workers }} 路 · {{ size(job.speed) }}/s</template
+        ></small
+      >
       <progress
         v-if="job.state === '传输中'"
         :max="job.total > 0 ? job.total : undefined"

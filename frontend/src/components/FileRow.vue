@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { thumbnail } from "../services/preview";
 import { act } from "../services/bridge";
 import { mobile } from "../services/state";
 import { format, size } from "../services/formats";
@@ -11,16 +12,20 @@ const date = computed(() => {
 });
 const el = ref();
 let observer;
-onMounted(() => {
-  if (!mobile || props.row.cover || ![1, 2, 4].includes(type.value[0])) return;
+function observeRow() {
+  observer?.disconnect();
+  if (props.row.cover || ![1, 2, 4].includes(type.value[0])) return;
   observer = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) {
       observer.disconnect();
-      act("thumb", props.row.index);
+      if (mobile) act("thumb", props.row.index);
+      else thumbnail(props.row, () => el.value?.isConnected);
     }
   });
   observer.observe(el.value);
-});
+}
+onMounted(observeRow);
+if (!mobile) watch(() => props.row, observeRow, { flush: "post" });
 onUnmounted(() => observer?.disconnect());
 </script>
 <template>

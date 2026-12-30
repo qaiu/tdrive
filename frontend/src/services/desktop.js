@@ -1,4 +1,5 @@
 import { state as s, go, update, feedback, applySkin } from "./state";
+import { mediaType } from "./preview";
 const api = () => window.go.main.App;
 const path = [];
 const directory = () => path.at(-1)?.file_id || "";
@@ -13,6 +14,10 @@ async function refresh() {
   update(rows, path.at(-1)?.name || "", s.mode);
 }
 export async function initDesktop() {
+  window.runtime?.EventsOn?.("download-progress", (stats) => {
+    const job = s.jobs.find((j) => j.id === stats.id && j.state === "传输中");
+    if (job) Object.assign(job, stats);
+  });
   theme(Number(localStorage.getItem("skin")) || 0);
   media.addEventListener("change", () => theme(s.skin));
   if (!window.go?.main?.App) {
@@ -21,7 +26,10 @@ export async function initDesktop() {
   }
   await run(async () => {
     s.online = await api().Restore();
-    if (s.online) await refresh();
+    if (s.online) {
+      Object.assign(s, await api().Folders());
+      await refresh();
+    }
   });
 }
 async function run(fn) {
@@ -42,6 +50,7 @@ async function login() {
       const state = await api().Poll();
       if (state === "wait") continue;
       s.online = true;
+      Object.assign(s, await api().Folders());
       if (state === "session")
         window.alert("系统凭证库不可用，本次登录仅在内存保存");
       return await refresh();
@@ -56,6 +65,43 @@ export function desktop(action, index) {
   const row = s.rows[index];
   return run(async () => {
     switch (action) {
+      case "options":
+        Object.assign(
+          s,
+          await api().DownloadOptions(s.threads, s.retries, s.ask),
+        );
+        return;
+      case "selectSync":
+      case "selectDown":
+      case "resetDirs":
+        Object.assign(s, await api().ChooseFolder(action));
+        return;
+      case "sync": {
+        if (!s.sync) {
+          Object.assign(s, await api().ChooseFolder("selectSync"));
+          return;
+        }
+        feedback("正在扫描并同步文件…", true);
+        const names = await api().SyncFolder(
+          directory(),
+          "/" + path.map((r) => r.name).join("/"),
+        );
+        if (names === null) return;
+        if (!names.length) {
+          window.alert("没有需要同步的新文件");
+          return;
+        }
+        s.jobs.unshift(
+          ...names.map((name) => ({
+            name,
+            kind: 0,
+            state: name.startsWith("失败 · ") ? "失败" : "已完成",
+          })),
+        );
+        s.kind = 0;
+        go(2);
+        return refresh();
+      }
       case "login":
         return login();
       case "logout":
@@ -79,6 +125,10 @@ export function desktop(action, index) {
             path.pop();
             throw e;
           }
+          return;
+        }
+        if (mediaType(row)) {
+          s.dialog = { type: "preview", row };
           return;
         }
       case "actions":
@@ -133,12 +183,19 @@ export function desktop(action, index) {
         s.mode = "";
         return refresh();
       case "download": {
-        const job = { kind: 1, name: row.name, state: "传输中" };
+        const job = {
+          kind: 1,
+          id: row.file_id,
+          name: row.name,
+          total: Number(row.size) || 0,
+          state: "传输中",
+        };
         s.kind = 1;
         s.jobs.unshift(job);
         go(2);
         try {
-          await api().Download(row.file_id, row.name);
+          await api().Download(row.file_id, row.name, Number(row.size) || 0);
+          s.jobs[0].bytes = Number(row.size) || s.jobs[0].bytes;
           s.jobs[0].state = "已完成";
         } catch (e) {
           s.jobs[0].state = String(e);

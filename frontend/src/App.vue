@@ -1,4 +1,6 @@
 <script setup>
+import WindowBar from "./components/WindowBar.vue";
+import Preview from "./components/Preview.vue";
 import { onMounted } from "vue";
 import { state as s, go, mobile } from "./services/state";
 import { start, act } from "./services/bridge";
@@ -6,6 +8,7 @@ import FilesView from "./views/FilesView.vue";
 import TransfersView from "./views/TransfersView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import cloud from "./cloud.png";
+const windows = !mobile && /Win/.test(navigator.platform);
 const pages = ["首页", "文件", "传输", "我的"];
 const actions = {
   download: "下载到本机",
@@ -22,7 +25,8 @@ function choose(a) {
 onMounted(start);
 </script>
 <template>
-  <div :class="{ mobile }">
+  <div :class="{ mobile, windows }">
+    <WindowBar v-if="windows" />
     <div v-if="!s.online" class="login">
       <section>
         <img :src="cloud" />
@@ -39,7 +43,7 @@ onMounted(start);
     </div>
     <template v-else>
       <nav>
-        <strong><img :src="cloud" />T盘</strong
+        <strong class="logo"><img draggable="false" :src="cloud" />T盘</strong
         ><button
           v-for="(p, i) in pages"
           :class="{ active: s.tab === i }"
@@ -65,10 +69,15 @@ onMounted(start);
       </main>
     </template>
     <div class="veil" v-if="s.dialog" @click.self="s.dialog = null">
-      <section>
+      <section :class="{ viewer: s.dialog.type === 'preview' }">
         <button style="float: right" @click="s.dialog = null">关闭</button>
-        <template v-if="s.dialog.type === 'about'"
-          ><h3>关于 T盘</h3>
+        <template v-if="s.dialog.type === 'preview'"
+          ><button @click="choose('download')">下载</button>
+          <h3>{{ s.dialog.row.name }}</h3>
+          <Preview :row="s.dialog.row"
+        /></template>
+        <template v-else-if="s.dialog.type === 'about'"
+          ><h3>关于 T盘 · 0.6.1</h3>
           <p>
             T盘是独立开发的第三方客户端，基于腾讯网盘接口开发，与腾讯及腾讯网盘官方无隶属或合作关系，未经官方认证或背书。
           </p>

@@ -8,6 +8,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"io/fs"
+	"net/http"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -31,8 +33,8 @@ func main() {
 	a := &App{}
 	root, _ := fs.Sub(ui, "frontend/dist")
 	icon, _ := ui.ReadFile("frontend/dist/cloud.png")
-	err := wails.Run(&options.App{Title: "T盘", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
-		AssetServer: &assetserver.Options{Assets: root}, Linux: &linux.Options{Icon: icon},
+	err := wails.Run(&options.App{Title: "T盘", Frameless: runtime.GOOS == "windows", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
+		AssetServer: &assetserver.Options{Assets: root, Handler: http.HandlerFunc(a.media)}, Linux: &linux.Options{Icon: icon},
 		OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
 	if err != nil {
 		println(err.Error())

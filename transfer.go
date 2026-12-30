@@ -1,10 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,8 +21,28 @@ func safeName(name string) string {
 	}
 	return n
 }
-func (a *App) Download(id, name string) error {
-	dest, e := wr.SaveFileDialog(a.ctx, wr.SaveDialogOptions{Title: "保存文件", DefaultFilename: safeName(name)})
+func (a *App) Download(id, name string, expected int64) error {
+	var dest string
+	var e error
+	cfg := a.Folders()
+	if !filepath.IsAbs(cfg.Down) {
+		return errors.New("请重新选择下载目录")
+	}
+	if folder := cfg.Down; !cfg.Ask {
+		base := safeName(name)
+		ext := filepath.Ext(base)
+		dest = filepath.Join(folder, base)
+		for i := 1; i < 10000; i++ {
+			if _, err := os.Lstat(dest); os.IsNotExist(err) {
+				break
+			} else if err != nil {
+				return err
+			}
+			dest = filepath.Join(folder, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(base, ext), i, ext))
+		}
+	} else {
+		dest, e = wr.SaveFileDialog(a.ctx, wr.SaveDialogOptions{Title: "保存文件", DefaultDirectory: cfg.Down, DefaultFilename: safeName(name)})
+	}
 	if dest == "" {
 		return errors.New("已取消保存")
 	}
@@ -48,23 +68,29 @@ func (a *App) Download(id, name string) error {
 	if e != nil || u.Scheme != "https" || u.User != nil {
 		return errors.New("下载地址无效")
 	}
-	dl := http.Client{Timeout: 6 * time.Hour, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 6 || req.URL.Scheme != "https" || req.URL.User != nil {
-			return errors.New("跳转失败")
+	m := &meter{}
+	m.total.Store(expected)
+	ctx, cancel := context.WithCancel(a.ctx)
+	defer cancel()
+	go func() {
+		ticker := time.NewTicker(400 * time.Millisecond)
+		defer ticker.Stop()
+		var last int64
+		then := time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				n := m.received.Load()
+				wr.EventsEmit(a.ctx, "download-progress", Obj{"id": id, "bytes": n, "total": m.total.Load(), "workers": m.workers.Load(), "speed": max(0, float64(n-last)/now.Sub(then).Seconds())})
+				last = n
+				then = now
+			}
 		}
-		return nil
-	}}
-	req, _ := http.NewRequestWithContext(a.ctx, "GET", u.String(), nil)
-	resp, e := dl.Do(req)
-	if e != nil {
-		return errors.New("下载连接失败")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("下载失败 HTTP %d", resp.StatusCode)
-	}
-	if _, e = io.Copy(out, resp.Body); e != nil {
-		return errors.New("下载未完成")
+	}()
+	if e = retrieve(ctx, u.String(), out, m, cfg.Threads, cfg.Retries, expected); e != nil {
+		return e
 	}
 	if e = out.Close(); e != nil {
 		return e

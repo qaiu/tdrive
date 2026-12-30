@@ -49,9 +49,9 @@ function select(i) {
       </div>
       <img :src="buddy" />
     </button>
-    <section v-if="mobile" class="row">
+    <section class="row sync">
       <span
-        >目录同步<small>{{ s.sync || "选择手机上的文件夹" }}</small></span
+        >目录同步<small>{{ s.sync || "选择本地文件夹" }}</small></span
       ><button @click="act('sync')">
         {{ s.sync ? "立即同步" : "选择目录" }}
       </button>

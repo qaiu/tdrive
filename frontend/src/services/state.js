@@ -15,6 +15,9 @@ export const state = reactive({
   account: "",
   device: navigator.platform,
   down: "",
+  threads: 4,
+  retries: 2,
+  ask: false,
   sync: "",
   query: "",
   category: 0,
@@ -26,6 +29,7 @@ export function go(tab) {
   state.tab = tab;
   state.query = "";
   state.category = 0;
+  document.querySelector("main")?.scrollTo(0, 0);
   window.scrollTo(0, 0);
 }
 export function update(rows, folder, mode) {
