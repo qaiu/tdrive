@@ -1,0 +1,44 @@
+name: Publish TDrive 0.6.1
+on:
+  push:
+    branches: [publish/tdrive-0.6.1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52723701015
+          pattern: binary-*
+          path: out
+          merge-multiple: true
+      - name: Publish and verify
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: qaiu/tdrive
+          TARGET: 9ec26dd47e6ec7caca17d6d698faf225e5de9c06
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/qaiu/tdrive/actions/runs/52723701015 --jq '.head_sha + ":" + .conclusion')" = "$TARGET:success"
+          files=(TDrive-*)
+          test "${#files[@]}" -eq 7
+          for f in "${files[@]}"; do test -s "$f"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          ## T盘 0.6.1
+          - Windows 新增沉浸式标题栏和应用图标。
+          - 桌面端新增图片、视频和 PDF 缩略图，支持选择同步目录并单向上传。
+          - 默认保存到系统下载目录，可设置每次询问。大文件支持多线程分段下载，默认 4 路，最高 16 路。
+          
+          普通 Windows 电脑请选择 windows-amd64。Android APK 使用临时调试签名，可能无法覆盖安装旧版本。macOS 包未公证。可通过 SHA256SUMS.txt 核对文件。
+          
+          T盘是基于腾讯网盘 SDK 开发的第三方客户端，与腾讯网盘官方无关联。
+          NOTES
+          gh release create v0.6.1 --target "$TARGET" --title "T盘 v0.6.1" --notes-file notes.md "${files[@]}" SHA256SUMS.txt
+          gh release view v0.6.1 --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[].name]}'
+          test "$(gh release view v0.6.1 --json assets --jq '.assets|length')" = 8
