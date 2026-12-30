@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'cn.qaiu.pocketdrive'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.qaiu.pocketdrive'
+        minSdk 26
+        targetSdk 35
+        versionCode 8
+        versionName '0.6.0'
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>T盘</string>
+<key>CFBundleIdentifier</key><string>cn.qaiu.tdrive.desktop</string>
+<key>CFBundleExecutable</key><string>TDrive</string>
+<key>CFBundleIconFile</key><string>cloud</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>0.6.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

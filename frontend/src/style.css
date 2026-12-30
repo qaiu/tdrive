@@ -1,0 +1,360 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --bg: #f4f6fa;
+  --panel: white;
+  --text: #192336;
+  --sub: #738099;
+  --blue: #315bed;
+  --wash: #ebf1ff;
+  color-scheme: light;
+}
+.dark {
+  --bg: #10141e;
+  --panel: #1b2230;
+  --text: #ebf0fb;
+  --sub: #a0adc4;
+  --blue: #91b3ff;
+  --wash: #273856;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    15px system-ui,
+    sans-serif;
+}
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+  border: none;
+  background: var(--panel);
+  padding: 10px 15px;
+  border-radius: 13px;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:hover,
+button.active {
+  background: var(--wash);
+  color: var(--blue);
+}
+button:disabled {
+  opacity: 0.7;
+}
+img,
+svg {
+  vertical-align: middle;
+}
+button.primary {
+  color: #fff;
+  background: #345cea;
+}
+button.primary:hover {
+  background: #2242bb;
+}
+nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 196px;
+  background: var(--panel);
+  padding: 27px 16px;
+  z-index: 2;
+}
+nav strong,
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px;
+  width: 100%;
+  margin-bottom: 7px;
+}
+nav strong {
+  font-size: 24px;
+  margin-bottom: 38px;
+}
+nav img {
+  width: 46px;
+  border-radius: 12px;
+}
+main {
+  margin-left: 196px;
+  padding: 30px 5%;
+  max-width: 1340px;
+}
+header,
+.row,
+.categories,
+.promo,
+.entry,
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header,
+.row,
+.categories,
+.promo {
+  justify-content: space-between;
+}
+h1 {
+  font-size: 25px;
+  margin: 12px 0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+h3 {
+  margin: 8px 0 17px;
+  overflow-wrap: anywhere;
+}
+section {
+  margin: 16px 0;
+  padding: 20px;
+  background: var(--panel);
+  border-radius: 21px;
+}
+input {
+  width: 100%;
+  margin: 12px 0;
+  padding: 14px 18px;
+}
+.promo,
+.promo:hover {
+  background:
+    radial-gradient(circle at 90% 10%, #2ac5d7, transparent 43%),
+    linear-gradient(110deg, #223fb9, #487dff);
+  color: white;
+  text-align: left;
+  width: 100%;
+  padding: 22px 32px;
+  border-radius: 21px;
+}
+.promo img {
+  width: 97px;
+  transform: rotate(10deg);
+  border-radius: 24%;
+  box-shadow: 0 12px 28px #061b7144;
+}
+.promo strong,
+.login strong {
+  font-size: 24px;
+}
+.categories {
+  margin: 17px 0;
+}
+.categories button {
+  flex: 1;
+}
+.categories svg {
+  margin-right: 8px;
+  color: var(--blue);
+}
+.file {
+  border-bottom: 1px solid var(--bg);
+}
+.entry {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 12px 6px;
+}
+.file:hover,
+.file:hover button {
+  background: var(--wash);
+}
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 46px;
+  border-radius: 12px;
+  color: white;
+  object-fit: cover;
+}
+.entry span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+small {
+  font-size: 13px;
+  display: block;
+  color: var(--sub);
+  margin-top: 6px;
+}
+.line {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 16px 4px;
+  overflow-wrap: anywhere;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 15px;
+}
+.grid .file {
+  position: relative;
+  min-width: 0;
+}
+.grid .entry {
+  display: block;
+  text-align: center;
+}
+.grid .tile {
+  width: 50px;
+  height: 54px;
+  margin: 15px auto;
+}
+.grid span {
+  display: block;
+}
+.grid .more {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 5px;
+  background: transparent;
+}
+.more,
+.empty {
+  color: var(--sub);
+}
+.empty {
+  padding: 48px;
+  text-align: center;
+}
+.tools select {
+  background: var(--bg);
+}
+.danger {
+  color: #e65061;
+  text-align: center;
+}
+.veil,
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+.veil {
+  position: fixed;
+  inset: 0;
+  background: #06133177;
+  z-index: 5;
+}
+.veil section,
+.login section {
+  width: min(400px, 90vw);
+  padding: 32px;
+}
+.login {
+  text-align: center;
+  background: radial-gradient(circle at 35% 35%, var(--wash), transparent 64%);
+}
+.login img {
+  width: 88px;
+}
+.login button {
+  width: 100%;
+  margin: 20px 0;
+}
+.login section {
+  box-shadow: 0 25px 70px #10234812;
+}
+aside {
+  background: var(--wash);
+  padding: 12px;
+  border-radius: 16px;
+  color: var(--blue);
+}
+.skeleton {
+  height: 44px;
+  margin: 14px;
+  border-radius: 10px;
+  background: linear-gradient(100deg, var(--bg), var(--wash), var(--bg));
+  background-size: 200%;
+  animation: load 1.5s infinite;
+}
+@keyframes load {
+  to {
+    background-position: -200%;
+  }
+}
+.mobile main {
+  margin: 0;
+  padding: 12px 14px 95px;
+}
+.mobile nav {
+  display: flex;
+  inset: auto 0 0;
+  width: 100%;
+  padding: 7px;
+  border-radius: 20px 20px 0 0;
+}
+.mobile nav strong {
+  display: none;
+}
+.mobile nav button,
+.mobile .categories button {
+  flex-direction: column;
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+}
+.mobile .categories svg {
+  margin: 0;
+}
+.mobile .categories {
+  gap: 5px;
+}
+.mobile section {
+  padding: 14px;
+}
+.mobile .tools {
+  gap: 2px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.mobile .tools > * {
+  padding: 9px;
+}
+.mobile .promo {
+  padding: 18px;
+}
+.mobile .promo img {
+  width: 70px;
+}
+.mobile .grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+.mobile .grid .more {
+  font-size: 10px;
+}
+.mobile .grid small {
+  font-size: 10px;
+}
+.mobile header button {
+  padding: 8px;
+  font-size: 13px;
+}

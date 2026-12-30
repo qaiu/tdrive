@@ -1,0 +1,106 @@
+name: TDrive binaries
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (leave blank for artifacts only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binaries-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows, arch: amd64, runner: ubuntu-24.04 }
+          - { os: windows, arch: arm64, runner: ubuntu-24.04 }
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: darwin, arch: amd64, runner: macos-15 }
+          - { os: darwin, arch: arm64, runner: macos-15 }
+          - { os: android, arch: universal, runner: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run ${{ matrix.os == 'android' && 'android' || 'build' }}
+        working-directory: frontend
+      - if: matrix.os != 'android'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        run: go test -tags desktop,production,webkit2_41 ./...
+      - if: matrix.os != 'android'
+        run: bash scripts/package.sh ${{ matrix.os }} ${{ matrix.arch }}
+      - if: matrix.os == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.os == 'android'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - if: matrix.os == 'android'
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - if: matrix.os == 'android'
+        run: bash scripts/android.sh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.os }}-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'release' || inputs.tag != ''
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: out
+          merge-multiple: true
+      - name: Verify and attach completed packages
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json tagName
+          files=(TDrive-*)
+          test "${#files[@]}" -eq 7
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release upload "$TAG" "${files[@]}" SHA256SUMS.txt --clobber

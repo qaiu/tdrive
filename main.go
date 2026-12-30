@@ -1,0 +1,40 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"io/fs"
+	"sync"
+	"time"
+)
+
+//go:embed all:frontend/dist
+var ui embed.FS
+
+const host = "https://drive.tencent.com"
+const service = "cn.qaiu.tdrive.desktop"
+
+type Obj = map[string]any
+type App struct {
+	ctx          context.Context
+	mu           sync.Mutex
+	ticket, code string
+	expiry, next time.Time
+	delay        time.Duration
+}
+
+func main() {
+	a := &App{}
+	root, _ := fs.Sub(ui, "frontend/dist")
+	icon, _ := ui.ReadFile("frontend/dist/cloud.png")
+	err := wails.Run(&options.App{Title: "T盘", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
+		AssetServer: &assetserver.Options{Assets: root}, Linux: &linux.Options{Icon: icon},
+		OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
+	if err != nil {
+		println(err.Error())
+	}
+}

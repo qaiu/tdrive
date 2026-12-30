@@ -1,0 +1,165 @@
+package cn.qaiu.pocketdrive;
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsContract.Document;
+import android.provider.OpenableColumns;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+final class Transfers {
+    final MainActivity h;
+    final ContentResolver resolver;
+    final SharedPreferences settings;
+    final ExecutorService files=Executors.newFixedThreadPool(3);
+    final ExecutorService scan=Executors.newSingleThreadExecutor();
+    int count;
+    boolean scanning;
+    final List<Job> list=new ArrayList<>();
+    Transfers(MainActivity h){
+        this.h=h;resolver=h.getContentResolver();settings=h.getPreferences(0);
+    }
+    void close(){files.shutdownNow();scan.shutdownNow();h.ui.removeCallbacks(update);}
+    String path(String key){return settings.getString(key,"");}
+    void config(){
+        h.js("settings("+JSONObject.quote(path("syncLabel"))+","+JSONObject.quote(path("downLabel"))+")");
+    }
+    void pick(String key){
+        int req=key.equals("sync")?3:4;
+        try{h.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),req);}
+        catch(Exception e){h.hint("系统未提供目录选择器");}
+    }
+    void set(String key,Uri tree,int flags){
+        try{
+            int grant=Intent.FLAG_GRANT_READ_URI_PERMISSION|(key.equals("down")?Intent.FLAG_GRANT_WRITE_URI_PERMISSION:0);
+            resolver.takePersistableUriPermission(tree,flags&grant);
+            String label=DocumentsContract.getTreeDocumentId(tree);
+            settings.edit().putString(key,tree.toString()).putString(key+"Label",label).apply();
+            config();h.hint("已选择 "+label);
+        }catch(Exception e){h.hint("授权失败，请重新选择目录");}
+    }
+    void reset(){
+        for(String key:new String[]{"sync","down"}){
+            String url=path(key);
+            if(!url.isEmpty())for(UriPermission p:resolver.getPersistedUriPermissions())if(p.getUri().toString().equals(url))
+                try{resolver.releasePersistableUriPermission(p.getUri(),(p.isReadPermission()?1:0)|(p.isWritePermission()?2:0));}catch(Exception ignored){}
+        }
+        settings.edit().remove("sync").remove("syncLabel").remove("down").remove("downLabel").apply();config();
+    }
+    final class Job{
+        final Drive d=new Drive();
+        final int kind;
+        volatile String state="等待中",name;
+        String id,dir,tree;
+        Uri uri;
+        Job(int k,String n){kind=k;name=n;d.ticket=h.drive.ticket;}
+        void run(){
+            try{
+                state="传输中";
+                if(kind==1){
+                    if(uri==null){
+                        Uri root=Uri.parse(tree);
+                        uri=DocumentsContract.createDocument(resolver,DocumentsContract.buildDocumentUriUsingTree(root,DocumentsContract.getTreeDocumentId(root)),
+                            "application/octet-stream",name);
+                        if(uri==null)throw new Drive.Failure("无法创建文件");
+                    }
+                    d.download(id,resolver,uri);
+                }else{
+                    try(Cursor c=resolver.query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
+                        if(c==null||!c.moveToFirst())throw new Drive.Failure("无法读取文件");
+                        name=c.getString(0);
+                        d.expected=c.isNull(1)?-1:c.getLong(1);
+                    }
+                    if(d.expected<0)try(android.os.ParcelFileDescriptor fd=resolver.openFileDescriptor(uri,"r")){d.expected=fd.getStatSize();}
+                    try(InputStream in=resolver.openInputStream(uri)){
+                        if(in==null)throw new IOException();
+                        d.upload(dir,name,d.expected,in);
+                    }
+                    d.transferred=d.expected;
+                }
+                state="已完成";
+            }catch(Exception e){
+                state="失败 · "+(e instanceof Drive.Failure?e.getMessage():e instanceof SecurityException?"目录权限失效":e.getClass().getSimpleName());
+            }
+            h.ui.post(()->{if(h.isDestroyed())return;count--;refresh();});
+        }
+    }
+    final Runnable update=this::refresh;
+    void refresh(){
+        h.ui.removeCallbacks(update);
+        h.jobs=new JSONArray();
+        for(int i=list.size()-1;i>=0;i--){
+            Job j=list.get(i);
+            try{h.jobs.put(Drive.args("index",i,"kind",j.kind,"state",j.state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
+        }
+        h.js("transfer("+h.jobs+")");
+        if(count>0)h.ui.postDelayed(update,600);
+        else if(!scanning&&!h.busy&&h.drive.ticket!=null)h.files();
+    }
+    void queue(Job job){
+        count++;job.state="等待中";job.d.transferred=0;
+        files.execute(job::run);
+        h.ui.removeCallbacks(update);h.ui.post(update);
+    }
+    void retry(int i){
+        if(i>=0&&i<list.size()&&list.get(i).state.startsWith("失败"))queue(list.get(i));
+    }
+    void upload(Uri uri,String dir,String name){
+        if(uri==null||!"content".equals(uri.getScheme()))return;
+        Job j=new Job(0,name);j.uri=uri;j.dir=dir;list.add(j);queue(j);
+    }
+    void download(String id,String name,Uri uri,long size){
+        Job j=new Job(1,name);j.id=id;j.uri=uri;j.tree=path("down");j.d.expected=size;
+        list.add(j);queue(j);h.js("kind=1;go(2)");
+    }
+    void sync(){
+        if(path("sync").isEmpty()){pick("sync");return;}
+        if(scanning||count>0){h.hint("请等待当前任务完成");return;}
+        String dest=h.dir(),label=h.dirs.empty()?"根目录":MainActivity.name(h.dirs.peek());
+        Uri tree=Uri.parse(path("sync"));
+        h.confirm("将 "+path("syncLabel")+" 及子目录中的文件上传至网盘「"+label+"」？同名同大小跳过，同名不同大小保留副本。",()->{
+            scanning=true;
+            h.js("kind=0;go(2);feedback('正在扫描同步目录…',true)");
+            Drive d=new Drive();d.ticket=h.drive.ticket;
+            scan.execute(()->{
+                int[] stat={0,0};
+                String result;
+                try{
+                    walk(tree,DocumentsContract.getTreeDocumentId(tree),dest,d,new HashSet<>(),stat);
+                    result="扫描完成，加入 "+stat[0]+" 项，跳过 "+stat[1]+" 项";
+                }catch(Exception e){result="扫描中断，已加入 "+stat[0]+" 项，请检查目录权限或网络";}
+                String message=result;
+                h.ui.post(()->{if(h.isDestroyed())return;scanning=false;h.message("");h.hint(message);refresh();});
+            });
+        });
+    }
+    void walk(Uri tree,String local,String dest,Drive d,Set<String> seen,int[] stat)throws Exception{
+        if(!seen.add(local)||Thread.currentThread().isInterrupted())return;
+        Map<String,JSONObject> remote=new HashMap<>();
+        for(JSONObject f:d.list(dest))remote.put(f.optString("name"),f);
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,local);
+        try(Cursor c=resolver.query(children,new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE},null,null,null)){
+            if(c==null)throw new IOException();
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())return;
+                String id=c.getString(0),name=c.getString(1);
+                JSONObject known=remote.get(name);
+                if(Document.MIME_TYPE_DIR.equals(c.getString(2))){
+                    if(known!=null&&!MainActivity.folder(known)){stat[1]++;continue;}
+                    JSONObject dir=known==null?d.api("dir/create","parent_id",dest,"name",name).getJSONObject("dir"):known;
+                    String child=dir.getString("file_id");
+                    if(child.isEmpty())throw new IOException();
+                    walk(tree,id,child,d,seen,stat);
+                }else if(known!=null&&!MainActivity.folder(known)&&!c.isNull(3)&&known.optLong("size",-1)==c.getLong(3))stat[1]++;
+                else{
+                    Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,id);stat[0]++;
+                    h.ui.post(()->{if(!h.isDestroyed())upload(file,dest,name);});
+                }
+            }
+        }
+    }
+}
