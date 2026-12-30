@@ -103,8 +103,9 @@ jobs:
           gradle-version: '8.9'
       - if: matrix.os == 'android'
         uses: android-actions/setup-android@v3
-      - if: matrix.os == 'android'
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - if: matrix.os == 'android'
         run: bash scripts/android.sh
         env:
