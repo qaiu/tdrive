@@ -298,8 +298,7 @@ public class MainActivity extends Activity {
                         else if(mode==null && a.equals("open"))openViewer(row);
                         else if(mode==null)actions(row);
                         break;
-                    case "add":new AlertDialog.Builder(MainActivity.this).setItems(new String[]{"上传文件","新建文件夹"},
-                        (d,k)->{if(k==0)act("upload",-1);else input(null);}).show();break;
+                    case "mkdir":input(null);break;
                     case "upload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);break;
                     case "logout":if(transfers.count>0||transfers.scanning){hint("请等待传输完成");return;}confirm("退出本机登录并重置目录授权？云端文件会保留。",()->{
                         transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();

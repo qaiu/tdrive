@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
-import { state as s, go, mobile } from "../services/state";
+import AddMenu from "../components/AddMenu.vue";
+import { state as s, go } from "../services/state";
 import { act } from "../services/bridge";
 import { groups, format } from "../services/formats";
 import FileRow from "../components/FileRow.vue";
@@ -32,7 +33,6 @@ function select(i) {
     ><button title="刷新" @click="act('refresh')">
       <Icon name="refresh" />
     </button>
-    <button class="primary" @click="act('upload')">上传文件</button>
   </header>
   <input
     class="search"
@@ -97,8 +97,7 @@ function select(i) {
         <option v-for="(v, i) in groups" :value="i">{{ v }}</option>
       </select>
       <button @click="s.grid = !s.grid">
-        {{ s.grid ? "列表" : "网格" }}</button><button @click="act('add')">
-        {{ mobile ? "新增" : "新建文件夹" }}
+        {{ s.grid ? "列表" : "网格" }}
       </button>
     </div>
     <div v-if="s.busy && !s.rows.length">
@@ -109,4 +108,5 @@ function select(i) {
     </div>
     <p class="empty" v-else>当前目录没有匹配的文件</p>
   </section>
+  <AddMenu />
 </template>

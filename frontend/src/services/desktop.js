@@ -145,7 +145,7 @@ export function desktop(action, index) {
         }
         return;
       }
-      case "add":
+      case "mkdir":
         s.dialog = { type: "mkdir", value: "" };
         return;
       case "rename": {

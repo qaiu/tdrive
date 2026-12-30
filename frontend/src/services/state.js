@@ -24,8 +24,10 @@ export const state = reactive({
   grid: false,
   code: "",
   dialog: null,
+  addOpen: false,
 });
 export function go(tab) {
+  state.addOpen = false;
   state.tab = tab;
   state.query = "";
   state.category = 0;

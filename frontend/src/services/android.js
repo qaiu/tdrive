@@ -23,6 +23,10 @@ export function bindAndroid() {
       if (s.rows[i]) s.rows[i].cover = "data:image/jpeg;base64," + data;
     },
     back() {
+      if (s.addOpen) {
+        s.addOpen = false;
+        return;
+      }
       if (s.dialog) {
         s.dialog = null;
         return;
