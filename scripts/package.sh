@@ -30,6 +30,7 @@ case "$platform" in
     if [[ $arch == amd64 ]]; then
       export CGO_CFLAGS="-arch x86_64 -mmacosx-version-min=12.0" CGO_LDFLAGS="-arch x86_64 -mmacosx-version-min=12.0"
     fi
+    export CGO_LDFLAGS="$CGO_LDFLAGS -framework UniformTypeIdentifiers"
     go build -trimpath -tags desktop,production -ldflags="-s -w" -o "$bundle/Contents/MacOS/TDrive" .
     codesign --force --sign - "$bundle"
     codesign --verify "$bundle"
