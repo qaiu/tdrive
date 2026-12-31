@@ -31,6 +31,7 @@ type App struct {
 	pair         *pairSession
 	player       player
 	queue        queue
+	ups          uploads
 }
 
 func main() {

@@ -14,6 +14,7 @@ import {
   downloads,
   plan,
   resume,
+  jump,
 } from "../services/library";
 import { thumbnail } from "../services/preview";
 import { extraThumb } from "../services/library";
@@ -21,6 +22,18 @@ import cloud from "../cloud.png";
 import AddMenu from "../components/AddMenu.vue";
 import FileRow from "../components/FileRow.vue";
 import buddy from "../buddy.svg";
+const activeJobs = computed(() =>
+  s.jobs.filter((j) => ["传输中", "等待中", "处理中", "保存中"].includes(j.state)).length,
+);
+const sortKey = ref("time"),
+  sortDir = ref(-1);
+function sortBy(key) {
+  if (sortKey.value === key) sortDir.value = -sortDir.value;
+  else {
+    sortKey.value = key;
+    sortDir.value = key === "name" ? 1 : -1;
+  }
+}
 const sort = ref(0),
   limit = ref(80);
 const indexed = computed(() =>
@@ -54,6 +67,17 @@ const visible = computed(() => {
       (!s.category || format(r)[0] === s.category),
   );
   if (!s.tab) return rows.slice(0, 6);
+  if (!mobile) {
+    const dir = sortDir.value;
+    const key = sortKey.value;
+    rows.sort((a, b) => {
+      if (a.folder !== b.folder) return a.folder ? -1 : 1;
+      if (key === "name") return dir * a.name.localeCompare(b.name, "zh-CN");
+      if (key === "size") return dir * (Number(a.size || 0) - Number(b.size || 0));
+      return dir * (Number(a.modify_time || 0) - Number(b.modify_time || 0));
+    });
+    return rows;
+  }
   if (sort.value === 1) rows.sort((a, b) => a.name.localeCompare(b.name));
   if (sort.value === 2) rows.sort((a, b) => Number(b.size) - Number(a.size));
   return rows;
@@ -70,6 +94,13 @@ function back() {
   if (s.view) go(1);
   else act("up");
 }
+function clock(t) {
+  const p = (v) => String(v).padStart(2, "0");
+  t = Math.max(0, Math.floor(t || 0));
+  return t >= 3600
+    ? `${Math.floor(t / 3600)}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`
+    : `${p(Math.floor(t / 60))}:${p(t % 60)}`;
+}
 function day(r) {
   const t = Number(r?.modify_time);
   return t
@@ -84,7 +115,7 @@ function search() {
 </script>
 <template>
   <header>
-    <button v-if="s.folder || s.view" @click="back">
+    <button v-if="mobile && (s.folder || s.view)" @click="back">
       <Icon name="arrow-left" />
     </button>
     <h1>
@@ -101,21 +132,38 @@ function search() {
       <Icon name="scanner" />
     </button>
     <button
-      v-if="!s.view || indexed"
+      v-if="mobile && !s.tab && !s.folder && !s.view"
+      class="bell"
+      title="传输"
+      aria-label="传输"
+      @click="go(2)"
+    >
+      <Icon name="bell" /><i v-if="activeJobs" class="bell-dot"></i>
+    </button>
+    <button
+      v-if="(!s.view || indexed) && !(mobile && !s.tab && !s.folder)"
       title="刷新"
       @click="indexed ? scan() : act('refresh')"
     >
       <Icon name="refresh" />
     </button>
     <template v-if="!mobile && !s.view"
-      ><button @click="act('mkdir')">
+      ><button class="primary upload-btn" @click="act('upload')">
+        <Icon name="upload" /> 上传</button
+      ><button class="soft" @click="act('mkdir')">
         <Icon name="folder-plus" /> 新建文件夹</button
-      ><button class="primary" @click="act('upload')">
-        <Icon name="upload" /> 上传
-      </button></template
+      ></template
     >
   </header>
-  <div class="row query">
+  <nav v-if="!mobile && s.folder && !s.view" class="crumbs" aria-label="路径">
+    <button @click="act('root')">全部文件</button>
+    <template v-for="(d, i) in lib.path" :key="d.file_id">
+      <span>›</span>
+      <button v-if="i < lib.path.length - 1" @click="jump(lib.path.slice(0, i + 1))">{{ d.name }}</button>
+      <b v-else>{{ d.name }}</b>
+    </template>
+  </nav>
+  <div class="row query" v-if="mobile">
     <input
       class="search"
       v-model="s.query"
@@ -124,7 +172,12 @@ function search() {
       @keyup.enter="search"
     /><button v-if="s.view !== '全盘'" @click="search">搜全盘</button>
   </div>
-  <template v-if="!s.tab">
+  <div v-if="s.view === '回收站'" class="trash-note">
+    <Icon name="trash-bin-trash" />
+    <h3>回收站</h3>
+    <p>当前版本还没有接入网盘回收站接口，删除的文件无法在这里查看或还原。</p>
+  </div>
+  <template v-else-if="!s.tab">
     <div class="categories">
       <button
         v-for="(n, i) in [1, 2, 4, 3, 6]"
@@ -150,13 +203,12 @@ function search() {
       <img v-if="video.cover" :src="video.cover" /><Icon
         v-else
         name="file-video-camera"
-      /><span
-        >继续观看 · {{ video.name
+      /><span class="continue-text"
+        ><b>继续观看</b>{{ video.name
         }}<small
-          >上次播放至 {{ Math.floor(resume(video) / 60) }} 分
-          {{ resume(video) % 60 }} 秒</small
+          >已看 {{ clock(resume(video)) }}</small
         ></span
-      >▶
+      ><i class="continue-play" aria-hidden="true">▶</i>
     </button>
     <div class="row sync">
       <span
@@ -176,14 +228,16 @@ function search() {
       {{ v }}
     </button>
   </div>
-  <div
-    v-if="usual.length && !s.view && !s.folder && !s.query && !s.category"
-    class="usual"
+  <template
+    v-if="usual.length && !s.view && !s.folder && !s.query && !s.category && (s.tab || !mobile)"
   >
-    <button v-for="r in usual" @click="openItem(r)">
-      <Icon name="folder" />{{ r.name }}
-    </button>
-  </div>
+    <h3 class="usual-title">常用文件夹</h3>
+    <div class="usual">
+      <button v-for="(r, i) in usual" :key="r.file_id" :class="'tone' + i" @click="openItem(r)">
+        <span class="folder3d" aria-hidden="true"><i></i><b></b></span>{{ r.name }}
+      </button>
+    </div>
+  </template>
   <section class="library">
     <div v-if="lib.batch" class="row tools">
       <button @click="lib.batch = null">取消</button
@@ -214,7 +268,11 @@ function search() {
       <select v-model="s.category">
         <option v-for="(v, i) in groups" :value="i">{{ v }}</option>
       </select>
-      <button @click="s.grid = !s.grid">{{ s.grid ? "列表" : "网格" }}</button>
+      <span v-if="!mobile" class="viewtoggle" role="group" aria-label="视图">
+        <button :class="{ on: s.grid }" title="网格" aria-label="网格视图" @click="s.grid = true"><Icon name="grid-2" /></button>
+        <button :class="{ on: !s.grid }" title="列表" aria-label="列表视图" @click="s.grid = false"><Icon name="list" /></button>
+      </span>
+      <button v-else @click="s.grid = !s.grid">{{ s.grid ? "列表" : "网格" }}</button>
       <button
         v-if="!lib.batch && s.view !== '离线'"
         @click="lib.selecting = true"
@@ -279,7 +337,16 @@ function search() {
       <div class="skeleton" v-for="n in 4" />
     </div>
     <div
-      v-else-if="visible.length"
+      v-if="!mobile && visible.length && !(s.grid && s.tab) && s.view !== '相册' && s.view !== '回收站'"
+      class="cols"
+    >
+      <button class="c-name" @click="sortBy('name')">名称 <i v-if="sortKey === 'name'">{{ sortDir > 0 ? "↑" : "↓" }}</i></button>
+      <button class="c-size" @click="sortBy('size')">大小 <i v-if="sortKey === 'size'">{{ sortDir > 0 ? "↑" : "↓" }}</i></button>
+      <button class="c-date" @click="sortBy('time')">修改时间 <i v-if="sortKey === 'time'">{{ sortDir > 0 ? "↑" : "↓" }}</i></button>
+      <span class="c-more"></span>
+    </div>
+    <div
+      v-if="visible.length && s.view !== '回收站'"
       :class="{
         grid: s.grid && s.tab && s.view !== '相册',
         album: s.view === '相册',
@@ -298,7 +365,7 @@ function search() {
         显示更多
       </button>
     </div>
-    <p v-else class="empty">暂无匹配的文件</p>
+    <p v-else-if="s.view !== '回收站'" class="empty">暂无匹配的文件</p>
   </section>
   <button v-if="!s.tab" class="promo" @click="act('invite')">
     <strong>WorkBuddy</strong> 注册后申请网盘内测<img :src="buddy" />

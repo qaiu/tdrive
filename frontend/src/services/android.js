@@ -10,8 +10,8 @@ export function bindAndroid() {
     update,
     feedback,
     applySkin,
-    identity(nick, account, device) {
-      Object.assign(s, { nick, account, device });
+    identity(nick, account, device, avatar = "") {
+      Object.assign(s, { nick, account, device, avatar });
     },
     settings(sync, down, threads = 4, aria = false, builtin = false) {
       Object.assign(s, { sync, down, threads, engines: { aria }, builtin });

@@ -8,7 +8,7 @@ import org.json.*;
 
 final class Drive {
     static final String HOST="https://drive.tencent.com";
-    volatile String nick="",account="";
+    volatile String nick="",account="",avatar="";
     static String first(JSONObject o,String... keys){
         for(String k:keys)if(!o.isNull(k)&&(o.opt(k) instanceof String||o.opt(k) instanceof Number)){
             String s=o.optString(k).trim();
@@ -24,8 +24,23 @@ final class Drive {
         String n=first(u,"nickname","nick_name","nickName","display_name","user_name","displayName");
         if(n.isEmpty()&&u!=obj)n=first(u,"name");
         String uid=first(u,"user_id","uid","userId","uin","open_id","openid");
+        String pic=first(u,"avatar","avatar_url","avatarUrl","picture","head_url","headUrl","headimgurl","photo");
+        if(pic.startsWith("//"))pic="https:"+pic;
+        if(pic.startsWith("https://"))avatar=pic;
         if(!n.isEmpty())nick=n;
         if(!uid.isEmpty())account="•••• "+uid.substring(Math.max(0,uid.length()-4));
+    }
+    /** Loads nickname and avatar from the open API route user/info (same ticket auth as file/list). */
+    void loadProfile(){
+        try{
+            JSONObject r=api("user/info");
+            profile(r);
+            for(String key:new String[]{"user_info","userInfo","user","profile","account_info","account","info"}){
+                JSONObject o=r.optJSONObject(key);
+                if(o!=null){profile(o);JSONObject inner=o.optJSONObject("user_info");if(inner!=null)profile(inner);}
+            }
+            if(nick.isEmpty()){String n=first(r,"name");if(!n.isEmpty())nick=n;}
+        }catch(Exception ignored){}
     }
     static String suffix(JSONObject row){
         if(row.optInt("file_type",0)==0)return "";
@@ -52,6 +67,8 @@ final class Drive {
         return c;
     }
     volatile long transferred;
+    /** True once every byte was sent and the server is confirming the upload. */
+    volatile boolean finishing;
     void stream(InputStream in,OutputStream out,boolean progress) throws IOException {
         try(InputStream source=in; OutputStream dest=out){
             byte[] block=new byte[65536];
@@ -223,6 +240,7 @@ final class Drive {
             stream(in,c.getOutputStream(),true);
             if(c.getResponseCode()/100!=2)throw new Failure("上传失败 HTTP "+c.getResponseCode());
         } finally{c.disconnect();}
+        finishing=true;
         api("file/upload/complete","task_id",start.getString("task_id"),"confirm_key",start.getString("confirm_key"));
     }
 }

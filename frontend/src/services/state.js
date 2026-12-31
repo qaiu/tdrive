@@ -13,6 +13,7 @@ export const state = reactive({
   jobs: [],
   kind: 0,
   nick: "",
+  avatar: "",
   account: "",
   device: navigator.platform,
   down: "",

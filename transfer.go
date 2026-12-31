@@ -84,8 +84,25 @@ func (a *App) uploadOne(dir, path string) error {
 	if e != nil || !stat.Mode().IsRegular() {
 		return errors.New("文件不可读")
 	}
+	job := a.newUpload(stat.Name(), stat.Size())
+	e = a.sendUpload(dir, f, stat, job)
+	if e != nil {
+		a.setUpload(job, "失败", e)
+	} else {
+		a.ups.Lock()
+		job.Bytes = job.Total
+		a.ups.Unlock()
+		a.setUpload(job, "已完成", nil)
+	}
+	return e
+}
+func (a *App) sendUpload(dir string, f *os.File, stat os.FileInfo, job *UploadJob) error {
+	a.setUpload(job, "传输中", nil)
 	r, e := a.api("file/upload", Obj{"parent_dir_id": dir, "file_name": stat.Name(), "file_size": stat.Size(), "conflict_resolution_strategy": "rename", "is_multipart": false})
 	if e != nil || r["is_quick_upload"] == true {
+		if e == nil {
+			a.setUpload(job, "处理中", nil)
+		}
 		return e
 	}
 	domain := strings.TrimPrefix(str(r, "domain"), "https://")
@@ -97,13 +114,17 @@ func (a *App) uploadOne(dir, path string) error {
 	if !(strings.HasSuffix(h, ".myqcloud.com") || strings.HasSuffix(h, ".tencentcos.cn") || strings.HasSuffix(h, ".data-tencentsmh.com")) {
 		return errors.New("存储地址错误")
 	}
-	req, e := http.NewRequestWithContext(a.ctx, "PUT", u.String(), f)
+	body := &countingReader{src: f, a: a, j: job}
+	req, e := http.NewRequestWithContext(a.ctx, "PUT", u.String(), body)
 	if e != nil {
 		return e
 	}
 	req.ContentLength = stat.Size()
 	if stat.Size() == 0 {
 		req.Body = http.NoBody
+	} else {
+		// Let the transport close the file itself on failure; never replay the body.
+		req.GetBody = nil
 	}
 	headers, _ := r["headers"].(Obj)
 	for k := range headers {
@@ -121,6 +142,7 @@ func (a *App) uploadOne(dir, path string) error {
 	if resp.StatusCode/100 != 2 {
 		return errors.New("上传失败")
 	}
+	a.setUpload(job, "处理中", nil)
 	_, e = a.api("file/upload/complete", Obj{"task_id": r["task_id"], "confirm_key": r["confirm_key"]})
 	return e
 }

@@ -76,6 +76,7 @@ final class Transfers {
         volatile Aria aria;
         volatile String engine="";
         volatile boolean active;
+        long sampleAt,sampleBytes,speed;
         void download()throws Exception{
             if(!settings.getBoolean("useBuiltin",false)&&Aria.binary(h).canExecute()){
                 if(aria==null)aria=new Aria(h,d);
@@ -142,15 +143,28 @@ final class Transfers {
         for(int i=list.size()-1;i>=0;i--){
             Job j=list.get(i);
             Aria a=j.aria;
+            String state=j.state;
+            if(j.kind==0&&state.equals("传输中")&&j.d.finishing)state="处理中";
+            long speed=a==null?0:a.speed;
+            if(a==null){
+                long now=android.os.SystemClock.elapsedRealtime(),bytes=j.d.transferred;
+                if(j.sampleAt==0||!state.equals("传输中")){j.sampleAt=now;j.sampleBytes=bytes;if(!state.equals("传输中"))j.speed=0;}
+                else if(now-j.sampleAt>=500){
+                    long inst=Math.max(0,bytes-j.sampleBytes)*1000/(now-j.sampleAt);
+                    j.speed=j.speed==0?inst:(j.speed*6+inst*4)/10;
+                    j.sampleAt=now;j.sampleBytes=bytes;
+                }
+                speed=state.equals("传输中")?j.speed:0;
+            }
             try{h.jobs.put(Drive.args("index",i,"key",a==null?"":"a"+i,"engine",j.engine,
-                "workers",a==null?0:a.workers,"speed",a==null?0:a.speed,"kind",j.kind,"state",j.state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
+                "workers",a==null?0:a.workers,"speed",speed,"kind",j.kind,"state",state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
         }
         h.js("transfer("+h.jobs+")");
         if(count>0)h.ui.postDelayed(update,600);
         else if(!scanning&&!h.busy&&h.drive.ticket!=null)h.files();
     }
     void queue(Job job){
-        if(job.active)return;job.active=true;count++;job.state="等待中";job.d.transferred=0;
+        if(job.active)return;job.active=true;count++;job.state="等待中";job.d.transferred=0;job.d.finishing=false;job.speed=0;job.sampleAt=0;
         files.execute(job::run);
         h.ui.removeCallbacks(update);h.ui.post(update);
     }

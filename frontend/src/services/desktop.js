@@ -17,6 +17,43 @@ async function refresh() {
 }
 
 let reading = false;
+let readingUploads = false;
+const nativeUploads = () => !!api().Uploads;
+async function syncUploads() {
+  if (!s.online || !nativeUploads() || readingUploads) return;
+  readingUploads = true;
+  const owner = lib.scope;
+  try {
+    const jobs = await api().Uploads();
+    if (s.online && lib.scope === owner) mergeUploads(jobs);
+  } finally {
+    readingUploads = false;
+  }
+}
+function mergeUploads(jobs) {
+  const before = s.jobs.filter((j) => j.kind === 0 && j.native);
+  const wasActive = before.some((j) => !done(j));
+  s.jobs = [
+    ...s.jobs.filter((j) => j.kind === 1),
+    ...jobs.map((j) => ({ ...j, kind: 0, native: true })),
+    ...s.jobs.filter((j) => j.kind !== 1 && !j.native),
+  ];
+  // Refresh the folder listing once a batch of uploads has finished.
+  if (wasActive && jobs.length && jobs.every(done)) refresh().catch(() => {});
+}
+const done = (j) => j.state === "已完成" || j.state === "失败";
+async function loadUser() {
+  if (!api().UserInfo) return;
+  try {
+    const u = await api().UserInfo();
+    if (!u) return;
+    if (u.nick) s.nick = u.nick;
+    s.avatar = u.avatar || "";
+    if (u.uid) s.account = "•••• " + String(u.uid).slice(-4);
+  } catch {
+    // Keep the fallback name and default avatar.
+  }
+}
 async function syncDownloads() {
   if (!s.online || !api().Downloads || reading) return;
   reading = true;
@@ -43,9 +80,17 @@ export async function initDesktop() {
     return;
   }
   s.engines = (await api().Engines?.()) || {};
+  window.runtime?.EventsOn?.("uploads", (jobs) => {
+    if (s.online && Array.isArray(jobs)) mergeUploads(jobs);
+  });
   setInterval(() => {
     if (s.tab === 2 || s.jobs.some((j) => j.kind === 1 && j.state === "传输中"))
       syncDownloads().catch(() => {});
+    if (
+      nativeUploads() &&
+      (s.tab === 2 || s.jobs.some((j) => j.kind === 0 && j.native && !done(j)))
+    )
+      syncUploads().catch(() => {});
   }, 800);
   await run(async () => {
     s.online = await api().Restore();
@@ -53,6 +98,8 @@ export async function initDesktop() {
       scope((await api().Scope?.()) || "");
       Object.assign(s, await api().Folders());
       await syncDownloads();
+      await syncUploads();
+      loadUser();
       await refresh();
     }
   });
@@ -72,9 +119,30 @@ export async function finishLogin(result) {
   scope((await api().Scope?.()) || "");
   Object.assign(s, await api().Folders());
   await syncDownloads();
+  loadUser();
   if (result === "session")
     window.alert("系统凭证库不可用，本次登录仅在内存保存");
   return run(refresh);
+}
+async function uploadAction(action, index) {
+  const call =
+    action === "folderUpload"
+      ? api().FolderUpload(directory())
+      : action === "drop"
+        ? api().UploadDrop(directory(), index)
+        : api().Upload(directory());
+  // The Go side records each file as an upload job and reports bytes sent,
+  // so the transfer list shows progress while this call is pending.
+  s.kind = 0;
+  const watch = setInterval(() => syncUploads().catch(() => {}), 400);
+  try {
+    const names = await call;
+    if (names?.length) go(2);
+  } finally {
+    clearInterval(watch);
+    await syncUploads().catch(() => {});
+  }
+  return refresh();
 }
 export function desktop(action, index) {
   if (action === "skin") return theme(index);
@@ -83,6 +151,14 @@ export function desktop(action, index) {
     (action === "download" || action === "delete") && typeof index === "object"
       ? index
       : s.rows[index];
+  if (
+    nativeUploads() &&
+    ["upload", "drop", "folderUpload"].includes(action)
+  ) {
+    // Uploads show their own progress in the transfer list; no global
+    // "正在处理…" state while bytes are being sent.
+    return uploadAction(action, index).catch((e) => feedback(String(e)));
+  }
   return run(async () => {
     switch (action) {
       case "options":
@@ -136,6 +212,9 @@ export function desktop(action, index) {
       case "logout":
         await api().Logout();
         scope("");
+        s.nick = "";
+        s.avatar = "";
+        s.account = "";
         path.length = 0;
         pending = null;
         s.jobs = [];

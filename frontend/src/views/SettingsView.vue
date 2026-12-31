@@ -2,12 +2,26 @@
 import { state as s, mobile } from "../services/state";
 import { lib, setAuto } from "../services/library";
 import { act } from "../services/bridge";
+import { ref, watch } from "vue";
+const broken = ref(false);
+watch(
+  () => s.avatar,
+  () => (broken.value = false),
+);
 </script>
 <template>
   <div class="profile">
     <h1>我的</h1>
     <section class="identity">
-      <i><Icon name="user-rounded" /></i>
+      <img
+        v-if="s.avatar && !broken"
+        class="avatar"
+        :src="s.avatar"
+        alt=""
+        referrerpolicy="no-referrer"
+        @error="broken = true"
+      />
+      <i v-else><Icon name="user-rounded" /></i>
       <div>
         <h3>{{ s.nick || "腾讯网盘" }}</h3>
         <small

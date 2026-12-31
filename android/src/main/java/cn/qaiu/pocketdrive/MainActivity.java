@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     final Drive drive=new Drive();
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService worker=Executors.newSingleThreadExecutor();
+    boolean profileAsked;
     final Stack<JSONObject> dirs=new Stack<>();
     Vault vault;
     LinearLayout layout;
@@ -106,7 +107,7 @@ public class MainActivity extends Activity {
             }else if(value!=null&&value.startsWith("account ")){
                 JSONObject savedUser=new JSONObject(value.substring(8));
                 drive.ticket=savedUser.getString("ticket");
-                drive.nick=savedUser.optString("nick");drive.account=savedUser.optString("account");
+                drive.nick=savedUser.optString("nick");drive.account=savedUser.optString("account");drive.avatar=savedUser.optString("avatar");
             }else drive.ticket=value;
         }catch(Exception e){vault.clear();hint("请重新授权");}
         if(drive.ticket!=null)files(); else login();
@@ -225,14 +226,14 @@ public class MainActivity extends Activity {
     String downloadName;
     final Thumb thumbs=new Thumb(this);
     void saveAccount() throws Exception{
-        vault.save("account "+Drive.args("ticket",drive.ticket,"nick",drive.nick,"account",drive.account));
+        vault.save("account "+Drive.args("ticket",drive.ticket,"nick",drive.nick,"account",drive.account,"avatar",drive.avatar));
     }
     boolean ready;
     void js(String code){if(ready && shell!=null)shell.evaluateJavascript(code,null);}
     void render(){
         transfers.config();
         js("libraryPath("+JSONObject.quote(Library.hash("local:"+drive.ticket))+","+new JSONArray(dirs)+")");
-        js("identity("+JSONObject.quote(drive.nick)+","+JSONObject.quote(drive.account)+","+JSONObject.quote(Build.MODEL)+")");
+        js("identity("+JSONObject.quote(drive.nick)+","+JSONObject.quote(drive.account)+","+JSONObject.quote(Build.MODEL)+","+JSONObject.quote(drive.avatar)+")");
         js("update("+new JSONArray(data)+","+JSONObject.quote(dirs.empty()?"":name(dirs.peek()))+","+JSONObject.quote(mode==null?"":mode)+")");
         js("transfer("+jobs+")");
     }
@@ -270,6 +271,7 @@ public class MainActivity extends Activity {
         thumbs.reset();data=new ArrayList<>();render();
         task("读取目录…",()->{
             List<JSONObject> rows=drive.list(parent);
+            if(!profileAsked&&drive.ticket!=null){profileAsked=true;drive.loadProfile();}
             return ()->{data=rows;if(!drive.nick.isEmpty()||!drive.account.isEmpty())try{saveAccount();}catch(Exception ignored){}render();};
         });
     }
@@ -333,7 +335,7 @@ public class MainActivity extends Activity {
                     case "mkdir":input(null);break;
                     case "upload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);break;
                     case "logout":if(transfers.count>0||transfers.scanning){hint("请等待传输完成");return;}confirm("退出本机登录并重置目录授权？云端文件会保留。",()->{
-                        epoch++;transfers.clearParts();transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
+                        epoch++;transfers.clearParts();transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";drive.avatar="";profileAsked=false;vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
                         layout.removeAllViews();shell.destroy();shell=null;ready=false;login();layout.requestApplyInsets();
                     });break;
                 }
