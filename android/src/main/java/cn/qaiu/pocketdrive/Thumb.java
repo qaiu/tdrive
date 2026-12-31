@@ -20,6 +20,20 @@ final class Thumb {
     Thumb(MainActivity owner){this.owner=owner;}
     void reset(){generation++;active.clear();}
     void close(){reset();cache.evictAll();workers.shutdownNow();}
+    void extra(JSONObject f){
+        int g=generation;Drive local=new Drive();local.ticket=owner.drive.ticket;
+        workers.execute(()->{
+            if(generation!=g)return;
+            try{
+                String name=f.getString("name").toLowerCase(Locale.ROOT);
+                Bitmap b=make(local,f,name.substring(name.lastIndexOf('.')+1),g);
+                if(b==null)return;
+                ByteArrayOutputStream out=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.JPEG,80,out);b.recycle();
+                String call="catalogThumb("+JSONObject.quote(f.getString("file_id"))+","+JSONObject.quote(Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP))+")";
+                owner.ui.post(()->{if(generation==g)owner.js(call);});
+            }catch(Exception ignored){}
+        });
+    }
     void request(int index){
         if(index<0||index>=owner.data.size()||owner.drive.ticket==null)return;
         JSONObject f=owner.data.get(index);

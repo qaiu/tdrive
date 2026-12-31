@@ -25,7 +25,12 @@ export function mediaType(row) {
   return ["", "video", "image", "audio"][format(row)[0]] || "";
 }
 export const source = (row) =>
-  "/media?" + new URLSearchParams({ id: row.file_id, type: mediaType(row) });
+  "/media?" +
+  new URLSearchParams({
+    id: row.file_id,
+    type: mediaType(row),
+    offline: row.offline ? "1" : "0",
+  });
 export async function pdfPage(row, page, width) {
   if (import.meta.env.MODE === "android") return;
   const { getDocument, GlobalWorkerOptions } =

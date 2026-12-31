@@ -67,8 +67,11 @@ func (a *App) Change(action, id, arg string) error {
 		_, e = a.api("file/move", Obj{"file_id": id, "dest_dir_id": arg})
 	case "delete":
 		answer, err := wr.MessageDialog(a.ctx, wr.MessageDialogOptions{Type: wr.QuestionDialog, Title: "删除云端文件", Message: "从网盘删除「" + arg + "」？", Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No"})
-		if err != nil || answer != "Yes" {
+		if err != nil {
 			return err
+		}
+		if answer != "Yes" {
+			return errors.New("已取消删除")
 		}
 		_, e = a.api("file/delete", Obj{"file_id": id})
 	default:

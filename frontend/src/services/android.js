@@ -31,7 +31,7 @@ export function bindAndroid() {
         s.dialog = null;
         return;
       }
-      if (s.query || s.category) return go(s.tab);
+      if (s.view || s.query || s.category) return go(s.tab);
       if (s.tab === 1 && (s.folder || s.mode))
         return window.Android.act("up", -1);
       if (s.tab) return go(0);

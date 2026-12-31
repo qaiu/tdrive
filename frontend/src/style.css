@@ -470,3 +470,359 @@ progress {
   width: 100%;
   margin-top: 9px;
 }
+:root {
+  --bg: #f6f9ff;
+  --panel: #fff;
+  --surface: #ffffffb5;
+  --sheen: #fff;
+  --shadow: #21457417;
+  --tint: #dceaff;
+}
+.dark {
+  --bg: #0f1520;
+  --panel: #1c2637;
+  --surface: #1b2637dd;
+  --sheen: #ffffff18;
+  --shadow: #03081155;
+  --tint: #1b2d4b;
+}
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 18% 0, var(--tint), transparent 64%), var(--bg);
+  background-attachment: fixed;
+}
+nav,
+.mobile nav {
+  background: var(--surface);
+  backdrop-filter: blur(28px);
+  box-shadow:
+    0 0 30px var(--shadow),
+    inset 0 1px var(--sheen);
+}
+nav {
+  overflow: auto;
+}
+.shortcuts {
+  border-top: 1px solid var(--shadow);
+  margin-top: 18px;
+  padding-top: 20px;
+}
+section,
+.sync {
+  border-radius: 19px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 1px 1px var(--sheen),
+    0 10px 30px var(--shadow);
+}
+button {
+  transition:
+    transform 0.14s,
+    background 0.14s;
+}
+button:active {
+  transform: scale(0.975);
+}
+button.primary,
+nav button.active {
+  color: white;
+  background: linear-gradient(#538fff, #245de9);
+  box-shadow:
+    inset 0 2px 2px #ffffff66,
+    0 5px 12px #1668ef38;
+}
+.query {
+  margin: 8px 0;
+  gap: 0;
+  padding: 0 6px;
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 2px 4px var(--shadow),
+    0 1px 1px var(--sheen);
+}
+.query input,
+.query button {
+  background: transparent;
+  margin: 0;
+  min-width: 0;
+}
+.query button {
+  white-space: nowrap;
+  color: var(--blue);
+}
+header button,
+.tools select,
+.tools button {
+  background: var(--surface);
+  box-shadow:
+    0 3px 7px var(--shadow),
+    inset 0 1px var(--sheen);
+}
+.file,
+.entry,
+.file button,
+.categories button {
+  background: transparent;
+}
+.file {
+  border-color: var(--shadow);
+}
+.tile,
+.categories svg {
+  box-shadow:
+    inset 0 2px 3px #ffffffa3,
+    inset 0 -3px 5px #12316620,
+    0 3px 6px var(--shadow);
+}
+.tile {
+  width: 42px;
+  height: 42px;
+}
+i.tile {
+  background-image: linear-gradient(140deg, #ffffff55, transparent) !important;
+}
+.categories button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+}
+.categories svg {
+  width: 46px;
+  height: 46px;
+  padding: 8px;
+  border-radius: 15px;
+  color: white;
+  margin: 0;
+  background: linear-gradient(145deg, #6bbcff, #2d60e6);
+}
+.categories button:nth-child(2) svg {
+  background: linear-gradient(135deg, #59dfcf, #0bad94);
+}
+.categories button:nth-child(3) svg {
+  background: linear-gradient(135deg, #ffcf76, #f69920);
+}
+.categories button:nth-child(4) svg {
+  background: linear-gradient(135deg, #ff9a98, #f34a65);
+}
+.categories button:nth-child(5) svg {
+  background: linear-gradient(135deg, #c69fff, #875ae3);
+}
+.lenses,
+.usual {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: 6px 0;
+}
+.lenses button,
+.usual button {
+  white-space: nowrap;
+  background: var(--surface);
+  font-size: 14px;
+  box-shadow:
+    inset 0 1px var(--sheen),
+    0 2px 4px var(--shadow);
+}
+.usual button {
+  min-width: 104px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usual svg {
+  display: block;
+  width: 74px;
+  height: 68px;
+  margin: 0 auto 5px;
+  color: #428af8;
+  filter: drop-shadow(0 4px 3px #32588d35);
+}
+.usual button:nth-child(2) svg {
+  color: #ffb231;
+}
+.usual button:nth-child(3) svg {
+  color: #19c5ad;
+}
+.usual button:nth-child(4) svg {
+  color: #9e7bf2;
+}
+.continue {
+  display: flex;
+  gap: 14px;
+  text-align: left;
+  align-items: center;
+  color: #fff;
+  background: linear-gradient(110deg, #102f6b, #437edc);
+  padding: 22px;
+  width: 100%;
+  border-radius: 20px;
+}
+.continue span,
+.sync span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.continue small {
+  color: #d4e3ff;
+}
+.sync {
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+.sync button {
+  color: var(--blue);
+}
+.promo,
+.mobile .promo {
+  font-size: 12px;
+  padding: 10px 15px;
+  gap: 5px;
+}
+.promo img,
+.mobile .promo img {
+  width: 38px;
+}
+.promo strong {
+  font-size: 16px;
+}
+input.check,
+.auto input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+  vertical-align: middle;
+}
+.album {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+  gap: 5px;
+}
+.album h3 {
+  grid-column: 1/-1;
+  font-size: 16px;
+  margin: 14px 0 5px;
+}
+.album .file {
+  position: relative;
+  min-width: 0;
+}
+.album .entry {
+  padding: 0;
+}
+.album .tile {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.album span {
+  display: none;
+}
+.album .more {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  background: #10172870;
+  color: white;
+  padding: 2px 7px;
+}
+.album input {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+}
+.mobile .album {
+  grid-template-columns: repeat(3, 1fr);
+}
+.mobile .tools > * {
+  padding: 8px 6px;
+}
+.mobile .library {
+  padding: 10px;
+}
+.veil section {
+  max-height: 86vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+}
+.mobile .lenses button {
+  padding: 9px 12px;
+}
+.mobile .categories button {
+  padding: 6px 0;
+}
+.mobile .categories svg {
+  width: 40px;
+  height: 40px;
+}
+.entry small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+nav button:not(.active) {
+  background: transparent;
+}
+.mobile nav button.active {
+  color: var(--blue);
+  background: var(--wash);
+  box-shadow: none;
+}
+.mobile nav {
+  overflow: hidden;
+}
+.lenses {
+  flex-wrap: wrap;
+}
+.mobile .lenses {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.bytes,
+.date {
+  width: 12%;
+  margin-top: 0;
+}
+.date {
+  width: 17%;
+}
+.continue {
+  position: relative;
+  overflow: hidden;
+  min-height: 125px;
+  isolation: isolate;
+}
+.continue img,
+.continue:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.continue:after {
+  content: "";
+  background: linear-gradient(30deg, #061939d9, transparent);
+  z-index: -1;
+}
+.continue:hover {
+  background-color: #1b3f85;
+  color: white;
+}
+@media (min-width: 850px) {
+  .usual button {
+    background: transparent;
+    box-shadow: none;
+  }
+  .library .file {
+    min-height: 68px;
+  }
+}

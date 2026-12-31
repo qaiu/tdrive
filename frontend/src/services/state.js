@@ -3,6 +3,7 @@ export const mobile = !!window.Android;
 export const state = reactive({
   online: mobile,
   tab: 0,
+  view: "",
   rows: [],
   folder: "",
   mode: "",
@@ -29,6 +30,7 @@ export const state = reactive({
 export function go(tab) {
   state.addOpen = false;
   state.tab = tab;
+  state.view = "";
   state.query = "";
   state.category = 0;
   document.querySelector("main")?.scrollTo(0, 0);

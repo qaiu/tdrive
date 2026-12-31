@@ -1,5 +1,6 @@
 import { state as s, go, update, feedback, applySkin } from "./state";
 import { mediaType } from "./preview";
+import { scope, lib, deleted } from "./library";
 const api = () => window.go.main.App;
 const path = [];
 const directory = () => path.at(-1)?.file_id || "";
@@ -11,6 +12,7 @@ function theme(value) {
 }
 async function refresh() {
   const rows = await api().List(directory());
+  scope(lib.scope, path);
   update(rows, path.at(-1)?.name || "", s.mode);
 }
 export async function initDesktop() {
@@ -18,6 +20,9 @@ export async function initDesktop() {
     const job = s.jobs.find((j) => j.id === stats.id && j.state === "传输中");
     if (job) Object.assign(job, stats);
   });
+  window.runtime?.OnFileDrop?.((x, y, files) => {
+    if (s.online && s.tab < 2 && !s.dialog && !s.busy) desktop("drop", files);
+  }, false);
   theme(Number(localStorage.getItem("skin")) || 0);
   media.addEventListener("change", () => theme(s.skin));
   if (!window.go?.main?.App) {
@@ -27,6 +32,7 @@ export async function initDesktop() {
   await run(async () => {
     s.online = await api().Restore();
     if (s.online) {
+      scope((await api().Scope?.()) || "");
       Object.assign(s, await api().Folders());
       await refresh();
     }
@@ -42,27 +48,21 @@ async function run(fn) {
     feedback(String(e));
   }
 }
-async function login() {
-  s.code = await api().Login();
-  try {
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      const state = await api().Poll();
-      if (state === "wait") continue;
-      s.online = true;
-      Object.assign(s, await api().Folders());
-      if (state === "session")
-        window.alert("系统凭证库不可用，本次登录仅在内存保存");
-      return await refresh();
-    }
-  } finally {
-    s.code = "";
-  }
+export async function finishLogin(result) {
+  s.online = true;
+  scope((await api().Scope?.()) || "");
+  Object.assign(s, await api().Folders());
+  if (result === "session")
+    window.alert("系统凭证库不可用，本次登录仅在内存保存");
+  return run(refresh);
 }
 export function desktop(action, index) {
   if (action === "skin") return theme(index);
   if (action === "invite") return api()?.Invite();
-  const row = s.rows[index];
+  const row =
+    (action === "download" || action === "delete") && typeof index === "object"
+      ? index
+      : s.rows[index];
   return run(async () => {
     switch (action) {
       case "options":
@@ -102,10 +102,20 @@ export function desktop(action, index) {
         go(2);
         return refresh();
       }
-      case "login":
-        return login();
+
+      case "jump": {
+        const old = path.splice(0, path.length, ...index);
+        try {
+          await refresh();
+        } catch (e) {
+          path.splice(0, path.length, ...old);
+          throw e;
+        }
+        return;
+      }
       case "logout":
         await api().Logout();
+        scope("");
         path.length = 0;
         pending = null;
         s.jobs = [];
@@ -167,6 +177,7 @@ export function desktop(action, index) {
       }
       case "delete":
         await api().Change("delete", row.file_id, row.name);
+        deleted(row.file_id);
         return refresh();
       case "copy":
       case "move":
@@ -203,8 +214,15 @@ export function desktop(action, index) {
         }
         return;
       }
+      case "folderUpload":
+      case "drop":
       case "upload": {
-        const names = await api().Upload(directory());
+        const names =
+          action === "folderUpload"
+            ? await api().FolderUpload(directory())
+            : action === "drop"
+              ? await api().UploadDrop(directory(), index)
+              : await api().Upload(directory());
         if (names?.length) {
           s.jobs.unshift(
             ...names.map((name) => ({

@@ -1,4 +1,5 @@
 <script setup>
+import { resume, position } from "../services/library";
 import { ref, onMounted, onUnmounted } from "vue";
 import { mediaType, source, pdfPage } from "../services/preview";
 import { format } from "../services/formats";
@@ -71,6 +72,12 @@ onMounted(async () => {
   <pre v-else-if="type === 'text'">{{ text }}</pre>
   <img v-else-if="group === 2" :src="src" @load="message = ''" @error="fail" />
   <video
+    @loadedmetadata="$event.target.currentTime = resume(row)"
+    @timeupdate="
+      Math.floor($event.target.currentTime) !== resume(row) &&
+      position(row.file_id, $event.target.currentTime)
+    "
+    @ended="position(row.file_id, 0)"
     v-else-if="group === 1"
     :src="src"
     controls

@@ -1,5 +1,6 @@
 <script setup>
 import { state as s, mobile } from "../services/state";
+import { lib, setAuto } from "../services/library";
 import { act } from "../services/bridge";
 </script>
 <template>
@@ -30,6 +31,22 @@ import { act } from "../services/bridge";
     </section>
     <section class="directories">
       <h3>文件与同步</h3>
+      <button v-if="mobile" class="line" @click="act('scan')">
+        扫一扫 · 登录电脑
+      </button>
+      <label class="auto"
+        ><input
+          type="checkbox"
+          :disabled="!s.sync"
+          :checked="!!lib.auto && lib.auto === s.sync"
+          @change="setAuto($event.target.checked)"
+        />
+        自动备份至网盘根目录</label
+      >
+      <small
+        >选择同步目录（如相机相册），开启后应用在前台每 15
+        分钟单向上传。按同名同大小跳过，不删除云端文件。</small
+      >
       <button class="line" @click="act('selectSync')">
         同步目录　{{ s.sync || "选择文件夹" }}</button
       ><button class="line" @click="act('selectDown')">

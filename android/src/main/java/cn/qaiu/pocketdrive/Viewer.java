@@ -80,13 +80,14 @@ final class Viewer extends Dialog {
     }
     void load(){
         try{
-            link=drive.content(row.getString("file_id"));
+            File local=row.optBoolean("offline")?Library.disk((MainActivity)host,row.getString("file_id")):null;
+            if(local==null)link=drive.content(row.getString("file_id"));
             if(stopped)return;
-            if(link.getResponseCode()!=200){fail("读取失败 HTTP "+link.getResponseCode());return;}
+            if(local==null&&link.getResponseCode()!=200){fail("读取失败 HTTP "+link.getResponseCode());return;}
             String n=row.optString("name").toLowerCase(Locale.ROOT);
             String ext=n.substring(n.lastIndexOf('.')+1);
-            String mime=String.valueOf(link.getContentType()).toLowerCase(Locale.ROOT);
-            try(BufferedInputStream in=new BufferedInputStream(link.getInputStream())){
+            String mime=local!=null?"":String.valueOf(link.getContentType()).toLowerCase(Locale.ROOT);
+            try(BufferedInputStream in=new BufferedInputStream(local!=null?new FileInputStream(local):link.getInputStream())){
                 in.mark(256);
                 byte[] prefix=new byte[32];int len=0;
                 while(len<32){int r=in.read(prefix,len,32-len);if(r<0)break;len+=r;}
@@ -96,7 +97,7 @@ final class Viewer extends Dialog {
                     magic.startsWith("OggS")||magic.startsWith("fLaC")||magic.startsWith("RIFF")&&!magic.contains("WEBP")||
                     magic.contains("ftyp")&&!magic.matches("(?s).*ftyp(hei.|avif|mif1).*")||
                     ext.matches("mp4|m4v|mov|mkv|webm|3gp|avi|mp3|aac|flac|wav|ogg|m4a|opus")){
-                    Uri uri=Uri.parse(link.getURL().toString());
+                    Uri uri=local!=null?Uri.fromFile(local):Uri.parse(link.getURL().toString());
                     post(()->play(uri));return;
                 }
                 boolean document=magic.startsWith("%PDF")||ext.equals("pdf")||mime.contains("application/pdf");
@@ -115,7 +116,7 @@ final class Viewer extends Dialog {
                     if(value.contains("�")&&charset.equals("UTF-8"))value=new String(b,0,pos,"GB18030");
                     showText(value+(pos==b.length?"\n… 仅显示前 1 MB":""));return;
                 }
-                long size=link.getContentLengthLong(),max=128L*1024*1024;
+                long size=local!=null?local.length():link.getContentLengthLong(),max=128L*1024*1024;
                 if(size>max){fail("文件超过 128 MB，请下载后打开");return;}
                 tmp=File.createTempFile("viewer-",".tmp",host.getCacheDir());
                 try(OutputStream out=new FileOutputStream(tmp)){
@@ -160,6 +161,8 @@ final class Viewer extends Dialog {
                 TextView t=text("正在播放音频",18);t.setTextColor(Color.WHITE);
                 stage.addView(t,-1,-1);
             }
+            int start=row.optInt("resume",0);
+            if(start>0)player.seekTo(start*1000);
             player.start();controller.show(3000);
         });
         player.setOnErrorListener((mp,w,e)->{fail("播放失败，可能不支持该编码");return true;});
@@ -224,7 +227,11 @@ final class Viewer extends Dialog {
     @Override public void dismiss(){
         if(!stopped){
             stopped=true;
-            if(player!=null)player.stopPlayback();
+            if(player!=null){
+                int t=player.getCurrentPosition()/1000;
+                ((MainActivity)host).js("playPosition("+JSONObject.quote(row.optString("file_id"))+","+t+")");
+                player.stopPlayback();
+            }
             pool.execute(()->{if(pdf!=null)pdf.close();if(tmp!=null)tmp.delete();});
             pool.shutdown();
         }

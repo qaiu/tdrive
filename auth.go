@@ -20,28 +20,31 @@ func (a *App) Restore() bool {
 	}
 	return a.ticket != ""
 }
-func (a *App) Login() (string, error) {
+func (a *App) Login(browser bool) (Obj, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	b := make([]byte, 16)
 	if _, e := rand.Read(b); e != nil {
-		return "", e
+		return nil, e
 	}
 	f := url.Values{"client_id": {"tdrive-cli"}, "agent_name": {"T盘"}, "device_name": {runtime.GOOS}, "device_id": {hex.EncodeToString(b)}}
 	r, e := request(a.ctx, "/oauth/v2/device/code", "", f, nil)
 	if e != nil {
-		return "", e
+		return nil, e
 	}
 	u := str(r, "user_code")
 	a.code = str(r, "device_code")
 	if u == "" || a.code == "" || num(r, "expires_in") <= 0 {
-		return "", errors.New("设备授权暂不可用")
+		return nil, errors.New("设备授权暂不可用")
 	}
 	a.expiry = time.Now().Add(time.Duration(num(r, "expires_in")) * time.Second)
 	a.delay = time.Duration(max(1, num(r, "interval"))) * time.Second
 	a.next = time.Now().Add(a.delay)
-	wr.BrowserOpenURL(a.ctx, host+"/scenario/mcp-tickets/auth?user_code="+url.QueryEscape(u)+"&agent_name="+url.QueryEscape("T盘"))
-	return u, nil
+	link := host + "/scenario/mcp-tickets/auth?user_code=" + url.QueryEscape(u) + "&agent_name=" + url.QueryEscape("T盘")
+	if browser {
+		wr.BrowserOpenURL(a.ctx, link)
+	}
+	return Obj{"code": u, "qr": link, "ttl": num(r, "expires_in")}, nil
 }
 func (a *App) Poll() (string, error) {
 	a.mu.Lock()
@@ -67,6 +70,9 @@ func (a *App) Poll() (string, error) {
 	if t == "" || time.Now().After(a.expiry) {
 		return "", errors.New("授权失败或已取消")
 	}
+	return a.storeTicket(t)
+}
+func (a *App) storeTicket(t string) (string, error) {
 	a.ticket = t
 	a.code = ""
 	if keyring.Set(service, "account", t) != nil {
@@ -77,6 +83,7 @@ func (a *App) Poll() (string, error) {
 func (a *App) Logout() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.pair = nil
 	a.ticket = ""
 	a.code = ""
 	if e := keyring.Delete(service, "account"); e != nil && !errors.Is(e, keyring.ErrNotFound) {

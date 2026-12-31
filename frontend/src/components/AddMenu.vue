@@ -33,6 +33,9 @@ function select(action) {
         <button ref="first" @click="select('mkdir')">
           <Icon name="folder-plus" />新建文件夹
         </button>
+        <button @click="select('folderUpload')">
+          <Icon name="folder-up" />上传文件夹
+        </button>
         <button @click="select('upload')">
           <Icon name="upload" />上传文件
         </button>

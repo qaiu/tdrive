@@ -208,6 +208,7 @@ public class MainActivity extends Activity {
             };
         });
     }
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==71){if(r.length>0&&r[0]==0)Pairing.scan(this);else hint("请允许使用相机扫码");}}
     @Override protected void onResume(){super.onResume();active=true;schedule();}
     @Override protected void onPause(){if(viewer!=null&&viewer.player!=null)viewer.player.pause();active=false;ui.removeCallbacks(poller);super.onPause();}
     @Override protected void onDestroy(){transfers.close();thumbs.close();if(viewer!=null)viewer.dismiss();epoch++;worker.shutdownNow();ui.removeCallbacksAndMessages(null);super.onDestroy();}
@@ -230,6 +231,7 @@ public class MainActivity extends Activity {
     void js(String code){if(ready && shell!=null)shell.evaluateJavascript(code,null);}
     void render(){
         transfers.config();
+        js("libraryPath("+JSONObject.quote(Library.hash("local:"+drive.ticket))+","+new JSONArray(dirs)+")");
         js("identity("+JSONObject.quote(drive.nick)+","+JSONObject.quote(drive.account)+","+JSONObject.quote(Build.MODEL)+")");
         js("update("+new JSONArray(data)+","+JSONObject.quote(dirs.empty()?"":name(dirs.peek()))+","+JSONObject.quote(mode==null?"":mode)+")");
         js("transfer("+jobs+")");
@@ -242,7 +244,7 @@ public class MainActivity extends Activity {
         if(shell==null){
             layout.removeAllViews();
             shell=new android.webkit.WebView(this);palette();
-            shell.getSettings().setJavaScriptEnabled(true);
+            shell.getSettings().setJavaScriptEnabled(true);shell.getSettings().setDomStorageEnabled(true);
             shell.getSettings().setAllowFileAccess(false);
             shell.getSettings().setAllowContentAccess(false);
             shell.getSettings().setBlockNetworkLoads(true);
@@ -272,6 +274,30 @@ public class MainActivity extends Activity {
         });
     }
     public class Bridge {
+        @android.webkit.JavascriptInterface public void library(int number,String json){
+            ui.post(()->{if(shell!=null&&drive.ticket!=null)Library.request(MainActivity.this,number,json);});
+        }
+        @android.webkit.JavascriptInterface public void browse(String json){
+            ui.post(()->{
+                if(busy||shell==null||drive.ticket==null)return;
+                try{
+                    JSONObject q=new JSONObject(json);
+                    JSONObject r=q.optJSONObject("row");
+                    switch(q.getString("op")){
+                    case "jump":
+                        JSONArray route=q.getJSONArray("path");
+                        dirs.clear();for(int n=0;n<route.length();n++)dirs.push(route.getJSONObject(n));
+                        js("go(1)"); files();break;
+                    case "open":openViewer(r);break;
+                    case "delete":confirm("确认从云端删除「"+name(r)+"」？",()->task("正在删除…",()->{
+                        drive.api("file/delete","file_id",id(r));return ()->{js("libraryDeleted("+JSONObject.quote(id(r))+")");files();};
+                    }));break;
+                    case "download":saveCopy(r);break;
+                    case "thumb":thumbs.extra(r);break;
+                    }
+                }catch(Exception e){hint("条目无效");}
+            });
+        }
         @android.webkit.JavascriptInterface public void act(String a,int i){
             ui.post(()->{
                 if(shell==null||isDestroyed())return;
@@ -298,10 +324,13 @@ public class MainActivity extends Activity {
                         else if(mode==null && a.equals("open"))openViewer(row);
                         else if(mode==null)actions(row);
                         break;
+                    case "folderUpload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),5);break;
+                    case "backup":transfers.auto();break;
+                    case "scan":Pairing.scan(MainActivity.this);break;
                     case "mkdir":input(null);break;
                     case "upload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);break;
                     case "logout":if(transfers.count>0||transfers.scanning){hint("请等待传输完成");return;}confirm("退出本机登录并重置目录授权？云端文件会保留。",()->{
-                        transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
+                        epoch++;transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
                         layout.removeAllViews();shell.destroy();shell=null;ready=false;login();layout.requestApplyInsets();
                     });break;
                 }
@@ -331,7 +360,7 @@ public class MainActivity extends Activity {
                 case 0:input(row);break;
                 case 1:case 2:source=row;mode=options[i];files();break;
                 case 3:confirm("确认从云端删除「"+name(row)+"」"+(folder(row)?"及其全部内容":"")+"？",()->
-                    task("正在删除…",()->{drive.api("file/delete","file_id",id(row));return this::files;}));break;
+                    task("正在删除…",()->{drive.api("file/delete","file_id",id(row));return ()->{js("libraryDeleted("+JSONObject.quote(id(row))+")");files();};}));break;
                 case 4:saveCopy(row);
             }
         }).show();
@@ -381,6 +410,7 @@ public class MainActivity extends Activity {
             for(Uri source:selected)transfers.upload(source,dir(),"本地文件");
             if(!selected.isEmpty())js("kind=0;go(2)");
         }else if(uri!=null&&"content".equals(uri.getScheme())){
+            if(req==5)transfers.folder(uri);
             if(req==2&&downloadId!=null)transfers.download(downloadId,downloadName,uri,downloadSize);
             if(req==3||req==4)transfers.set(req==3?"sync":"down",uri,data.getFlags());
         }

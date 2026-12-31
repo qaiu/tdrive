@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -22,6 +23,25 @@ func (a *App) media(w http.ResponseWriter, r *http.Request) {
 	contentType, ok := types[q.Get("type")]
 	if r.URL.Path != "/media" || !ok || q.Get("id") == "" || r.Method != "GET" {
 		http.NotFound(w, r)
+		return
+	}
+	if q.Get("offline") == "1" {
+		path, e := a.local(q.Get("id"))
+		if e != nil {
+			http.NotFound(w, r)
+			return
+		}
+		f, e := os.Open(path)
+		if e != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "", time.Time{}, f)
 		return
 	}
 	result, err := a.api("file/download", Obj{"file_id": q.Get("id")})

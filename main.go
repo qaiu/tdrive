@@ -27,6 +27,7 @@ type App struct {
 	ticket, code string
 	expiry, next time.Time
 	delay        time.Duration
+	pair         *pairSession
 }
 
 func main() {
@@ -34,6 +35,7 @@ func main() {
 	root, _ := fs.Sub(ui, "frontend/dist")
 	icon, _ := ui.ReadFile("frontend/dist/cloud.png")
 	err := wails.Run(&options.App{Title: "T盘", Frameless: runtime.GOOS == "windows", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
+		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		AssetServer: &assetserver.Options{Assets: root, Handler: http.HandlerFunc(a.media)}, Linux: &linux.Options{Icon: icon},
 		OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
 	if err != nil {

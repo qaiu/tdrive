@@ -116,26 +116,44 @@ final class Transfers {
         Job j=new Job(1,name);j.id=id;j.uri=uri;j.tree=path("down");j.d.expected=size;
         list.add(j);queue(j);h.js("kind=1;go(2)");
     }
+    void auto(){
+        if(!path("sync").isEmpty()&&!scanning&&count==0)start(Uri.parse(path("sync")),"",false);
+    }
+    void folder(Uri tree){
+        if(scanning||count>0){h.hint("请等待传输完成");return;}
+        String dest=h.dir();
+        h.confirm("上传选中的文件夹及全部子目录至当前目录？",()->start(tree,dest,true));
+    }
     void sync(){
         if(path("sync").isEmpty()){pick("sync");return;}
         if(scanning||count>0){h.hint("请等待当前任务完成");return;}
         String dest=h.dir(),label=h.dirs.empty()?"根目录":MainActivity.name(h.dirs.peek());
         Uri tree=Uri.parse(path("sync"));
-        h.confirm("将 "+path("syncLabel")+" 及子目录中的文件上传至网盘「"+label+"」？同名同大小跳过，同名不同大小保留副本。",()->{
+        h.confirm("将 "+path("syncLabel")+" 及子目录中的文件上传至网盘「"+label+"」？同名同大小跳过，同名不同大小保留副本。",()->start(tree,dest,false));
+    }
+    void start(Uri tree,String dest,boolean create){
             scanning=true;
-            h.js("kind=0;go(2);feedback('正在扫描同步目录…',true)");
+            h.js("feedback('正在扫描同步目录…',true)");
             Drive d=new Drive();d.ticket=h.drive.ticket;
             scan.execute(()->{
                 int[] stat={0,0};
                 String result;
                 try{
-                    walk(tree,DocumentsContract.getTreeDocumentId(tree),dest,d,new HashSet<>(),stat);
+                    String source=DocumentsContract.getTreeDocumentId(tree),target=dest;
+                    if(create){
+                        String name=new File(source).getName();
+                        try(Cursor c=resolver.query(DocumentsContract.buildDocumentUriUsingTree(tree,source),new String[]{Document.COLUMN_DISPLAY_NAME},null,null,null)){
+                            if(c!=null&&c.moveToFirst())name=c.getString(0);
+                        }
+                        target=d.api("dir/create","parent_id",dest,"name",name).getJSONObject("dir").getString("file_id");
+                        if(target.isEmpty())throw new IOException();
+                    }
+                    walk(tree,source,target,d,new HashSet<>(),stat);
                     result="扫描完成，加入 "+stat[0]+" 项，跳过 "+stat[1]+" 项";
                 }catch(Exception e){result="扫描中断，已加入 "+stat[0]+" 项，请检查目录权限或网络";}
                 String message=result;
                 h.ui.post(()->{if(h.isDestroyed())return;scanning=false;h.message("");h.hint(message);refresh();});
             });
-        });
     }
     void walk(Uri tree,String local,String dest,Drive d,Set<String> seen,int[] stat)throws Exception{
         if(!seen.add(local)||Thread.currentThread().isInterrupted())return;
