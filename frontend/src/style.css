@@ -362,8 +362,19 @@ aside {
   padding-top: 4px;
   height: calc(100vh - 40px);
   overflow-y: auto;
-  margin-top: 40px;
-  scrollbar-gutter: stable;
+  margin-top: 0;
+}
+/* Keep the Windows caption bar offset without letting main's margin collapse
+   through the wrappers, which made the whole page scroll next to main. */
+.windows {
+  height: 100vh;
+  padding-top: 40px;
+  overflow: hidden;
+}
+html:has(.windows),
+html:has(.windows) body {
+  height: 100%;
+  overflow: hidden;
 }
 .windows nav {
   padding-top: 36px;
@@ -824,5 +835,53 @@ nav button:not(.active) {
   }
   .library .file {
     min-height: 68px;
+  }
+}
+
+/* Scrollbars: thin, no arrow buttons, transparent track, rounded translucent thumb. */
+:root {
+  --scroll-thumb: #5b6b8a59;
+  --scroll-thumb-hover: #4a5a7a99;
+}
+.dark {
+  --scroll-thumb: #a8bce640;
+  --scroll-thumb-hover: #b9caf273;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+}
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  background-clip: padding-box;
+}
+/* Firefox-style fallback; Chromium ignores ::-webkit-scrollbar rules when
+   scrollbar-width/-color are set, so only apply these where it is unsupported. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+  .lenses,
+  .usual {
+    scrollbar-width: none;
   }
 }
