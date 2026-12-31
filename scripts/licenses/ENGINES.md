@@ -8,4 +8,5 @@
 - FFmpeg and codec dependencies https://ffmpeg.org/download.html . See the corresponding platform builds for configuration, patches, GPL/LGPL and third-party terms.
 - Linux libraries are taken from Debian/Ubuntu packages. See package names and source versions in packages.txt, https://sources.debian.org/ or https://launchpad.net/ubuntu/+sources for corresponding source packages.
 - macOS libraries are from Homebrew. See packages.txt and https://github.com/Homebrew/homebrew-core for versioned sources and patches.
+- macOS Intel (x86_64) builds use libmpv from https://github.com/media-kit/libmpv-darwin-build (MIT; bundles FFmpeg, libass and other libraries) and aria2 with its libraries from the last Homebrew Intel (Sonoma) bottles on ghcr.io, because Homebrew no longer publishes Intel macOS bottles. Versions are listed in packages.txt.
 - CA certificates where bundled are from Mozilla via the ca-certificates package, https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/ .

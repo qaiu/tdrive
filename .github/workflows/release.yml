@@ -68,7 +68,7 @@ jobs:
     needs: prepare
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.os == 'darwin' && 25 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -98,7 +98,11 @@ jobs:
           go-version-file: go.mod
       - if: matrix.os == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev aria2 libmpv2 ffmpeg
-      - if: matrix.os == 'darwin'
+      # Apple Silicon: Homebrew bottles. Intel: Homebrew has no Intel macOS bottles
+      # any more (Tier 3) and would compile everything from source, so engines.py
+      # downloads pinned prebuilt libmpv and aria2 instead.
+      - if: matrix.os == 'darwin' && matrix.arch == 'arm64'
+        timeout-minutes: 10
         run: brew install mpv aria2 ca-certificates
       - if: matrix.os == 'linux' && matrix.arch == 'amd64'
         run: |
