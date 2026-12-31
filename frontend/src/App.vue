@@ -203,7 +203,7 @@ watch(
           <Preview :row="s.dialog.row"
         /></template>
         <template v-else-if="s.dialog.type === 'about'"
-          ><h3>关于 T盘 · 0.8.0</h3>
+          ><h3>关于 T盘 · 0.9.0</h3>
           <p>
             T盘是独立开发的第三方客户端，基于腾讯网盘接口开发，与腾讯及腾讯网盘官方无隶属或合作关系，未经官方认证或背书。
           </p>
