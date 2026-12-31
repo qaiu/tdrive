@@ -5,15 +5,19 @@ arch=${2:?amd64/arm64}
 mkdir -p out
 export GOOS="$platform" GOARCH="$arch"
 name="TDrive-$platform-$arch"
+if [[ "$platform" != darwin ]]; then
+    rm -rf out/engines
+    python3 scripts/engines.py "$platform" "$arch" out/engines
+fi
 case "$platform" in
   windows)
     env -u GOOS -u GOARCH go run github.com/tc-hib/go-winres@v0.3.3 make --in scripts/winres.json --arch "$arch"
     CGO_ENABLED=0 go build -trimpath -tags desktop,production -ldflags="-s -w -H windowsgui" -o "out/$name.exe" .
-    (cd out && rm -f "$name.zip" && zip -q "$name.zip" "$name.exe" && rm "$name.exe")
+    (cd out && rm -f "$name.zip" && zip -qr "$name.zip" "$name.exe" engines && rm -rf "$name.exe" engines)
     ;;
   linux)
     go build -trimpath -tags desktop,production,webkit2_41 -ldflags="-s -w" -o out/TDrive .
-    (cd out && tar -czf "$name.tar.gz" TDrive && rm TDrive)
+    (cd out && tar -czf "$name.tar.gz" TDrive engines && rm -rf TDrive engines)
     ;;
   darwin)
     bundle=out/TDrive.app
@@ -32,7 +36,8 @@ case "$platform" in
     fi
     export CGO_LDFLAGS="$CGO_LDFLAGS -framework UniformTypeIdentifiers"
     go build -trimpath -tags desktop,production -ldflags="-s -w" -o "$bundle/Contents/MacOS/TDrive" .
-    codesign --force --sign - "$bundle"
+    python3 scripts/engines.py darwin "$arch" "$bundle/Contents/MacOS/engines"
+    codesign --deep --force --sign - "$bundle"
     codesign --verify "$bundle"
     ditto -c -k --keepParent "$bundle" "out/TDrive-macos-$arch.zip"
     rm -rf "$bundle"

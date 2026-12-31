@@ -11,11 +11,14 @@ import (
 )
 
 type Directories struct {
-	Threads int    `json:"threads"`
-	Retries int    `json:"retries"`
-	Ask     bool   `json:"ask"`
-	Sync    string `json:"sync"`
-	Down    string `json:"down"`
+	Concurrent int    `json:"concurrent"`
+	Rate       int    `json:"rate"`
+	Builtin    bool   `json:"builtin"`
+	Threads    int    `json:"threads"`
+	Retries    int    `json:"retries"`
+	Ask        bool   `json:"ask"`
+	Sync       string `json:"sync"`
+	Down       string `json:"down"`
 }
 
 func configFile() string {
@@ -30,6 +33,12 @@ func (a *App) Folders() Directories {
 	b, e := os.ReadFile(configFile())
 	if e == nil {
 		json.Unmarshal(b, &f)
+	}
+	if f.Concurrent < 1 || f.Concurrent > 6 {
+		f.Concurrent = 3
+	}
+	if f.Rate < 0 || f.Rate > 1048576 {
+		f.Rate = 0
 	}
 	if f.Threads < 1 || f.Threads > 16 {
 		f.Threads = 4
@@ -168,4 +177,14 @@ func (a *App) walk(src, dest string, result *[]string) error {
 		}
 	}
 	return nil
+}
+func (a *App) EngineOptions(concurrent, rate int, builtin bool) (Directories, error) {
+	f := a.Folders()
+	if concurrent < 1 || concurrent > 6 || rate < 0 || rate > 1048576 {
+		return f, errors.New("配置值无效")
+	}
+	f.Concurrent = concurrent
+	f.Rate = rate
+	f.Builtin = builtin
+	return store(f)
 }

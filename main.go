@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"io/fs"
 	"net/http"
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -28,16 +29,21 @@ type App struct {
 	expiry, next time.Time
 	delay        time.Duration
 	pair         *pairSession
+	player       player
+	queue        queue
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--tdrive-mpv" {
+		os.Exit(playerMain(os.Stdin, os.Stdout))
+	}
 	a := &App{}
 	root, _ := fs.Sub(ui, "frontend/dist")
 	icon, _ := ui.ReadFile("frontend/dist/cloud.png")
 	err := wails.Run(&options.App{Title: "T盘", Frameless: runtime.GOOS == "windows", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
 		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		AssetServer: &assetserver.Options{Assets: root, Handler: http.HandlerFunc(a.media)}, Linux: &linux.Options{Icon: icon},
-		OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
+		OnShutdown: func(ctx context.Context) { a.player.stop(); a.queue.stop() }, OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
 	if err != nil {
 		println(err.Error())
 	}

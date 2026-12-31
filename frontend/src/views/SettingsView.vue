@@ -53,18 +53,57 @@ import { act } from "../services/bridge";
         下载目录　{{ s.down || "每次询问" }}</button
       ><button @click="act('resetDirs')">重置目录</button>
     </section>
-    <section v-if="!mobile" class="downloadSettings">
+    <section class="downloadSettings">
       <h3>下载偏好</h3>
       <label
+        >下载引擎<select
+          v-model="s.builtin"
+          :disabled="s.busy || !s.engines.aria"
+          @change="
+            mobile ? act('useBuiltin', Number(s.builtin)) : act('engine')
+          "
+        >
+          <option :value="false">
+            {{ s.engines.aria ? "aria2 优先" : "内置分段" }}
+          </option>
+          <option v-if="s.engines.aria" :value="true">内置分段</option>
+        </select></label
+      >
+      <template v-if="!mobile">
+        <label
+          >同时下载<select
+            v-model.number="s.concurrent"
+            @change="act('engine')"
+          >
+            <option v-for="n in 6" :value="n">{{ n }} 个文件</option>
+          </select></label
+        >
+        <label v-if="!s.builtin && s.engines.aria"
+          >限速预算<select v-model.number="s.rate" @change="act('engine')">
+            <option :value="0">不限速</option>
+            <option v-for="n in [1, 2, 5, 10, 20, 50, 100]" :value="n * 1024">
+              {{ n }} MiB/s
+            </option>
+          </select></label
+        >
+        <small v-if="s.rate"
+          >按最大并发数平均分配，单任务最高
+          {{
+            Math.floor(s.rate / s.concurrent)
+          }}
+          KiB/s。下次启动任务时生效。</small
+        >
+      </template>
+      <label v-if="!mobile || (s.engines.aria && !s.builtin)"
         >单文件下载线程<select
           v-model.number="s.threads"
-          @change="act('options')"
+          @change="mobile ? act('threads', s.threads) : act('options')"
           :disabled="s.busy"
         >
           <option v-for="n in [1, 2, 4, 8, 16]" :value="n">{{ n }} 路</option>
         </select></label
       >
-      <label
+      <label v-if="!mobile"
         >分段失败重试<select
           v-model.number="s.retries"
           @change="act('options')"
@@ -73,7 +112,7 @@ import { act } from "../services/bridge";
           <option v-for="n in [0, 1, 2, 3, 4, 5]" :value="n">{{ n }} 次</option>
         </select></label
       >
-      <label
+      <label v-if="!mobile"
         >每次下载前询问保存位置<input
           type="checkbox"
           v-model="s.ask"

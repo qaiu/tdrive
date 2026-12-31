@@ -22,10 +22,27 @@ final class Transfers {
     Transfers(MainActivity h){
         this.h=h;resolver=h.getContentResolver();settings=h.getPreferences(0);
     }
-    void close(){files.shutdownNow();scan.shutdownNow();h.ui.removeCallbacks(update);}
+    void close(){clearParts();files.shutdownNow();scan.shutdownNow();h.ui.removeCallbacks(update);}
+    void clearParts(){
+        for(Job j:list)if(j.aria!=null){j.aria.stop(true);j.aria.clean();}
+    }
+    void control(int i,String action){
+        if(i<0||i>=list.size())return;
+        Job j=list.get(i);
+        if(j.aria==null||j.state.equals("已完成")||j.state.equals("已取消"))return;
+        if(action.equals("resume")){
+            if(!j.active){j.aria.paused=false;queue(j);}
+        }else{
+            boolean cancel=action.equals("cancel");
+            j.aria.stop(cancel);
+            if(!j.active&&cancel)j.aria.clean();
+            j.state=cancel?"已取消":"已暂停";
+            refresh();
+        }
+    }
     String path(String key){return settings.getString(key,"");}
     void config(){
-        h.js("settings("+JSONObject.quote(path("syncLabel"))+","+JSONObject.quote(path("downLabel"))+")");
+        h.js("settings("+JSONObject.quote(path("syncLabel"))+","+JSONObject.quote(path("downLabel"))+","+settings.getInt("threads",4)+","+Aria.binary(h).canExecute()+","+settings.getBoolean("useBuiltin",false)+")");
     }
     void pick(String key){
         int req=key.equals("sync")?3:4;
@@ -56,6 +73,29 @@ final class Transfers {
         volatile String state="等待中",name;
         String id,dir,tree;
         Uri uri;
+        volatile Aria aria;
+        volatile String engine="";
+        volatile boolean active;
+        void download()throws Exception{
+            if(!settings.getBoolean("useBuiltin",false)&&Aria.binary(h).canExecute()){
+                if(aria==null)aria=new Aria(h,d);
+                engine="aria2";
+                Aria task=aria;
+                boolean ok=task.run(id,settings.getInt("threads",4));
+                if(task.paused)return;
+                if(ok){
+                    state="保存中";
+                    aria=null;
+                    try(InputStream in=new FileInputStream(task.part)){
+                        d.stream(in,Drive.output(resolver,uri),false);
+                    }finally{task.clean();}
+                    return;
+                }
+            }
+            if(aria!=null){aria.clean();aria=null;}
+            engine="内置分段";
+            d.download(id,resolver,uri);
+        }
         Job(int k,String n){kind=k;name=n;d.ticket=h.drive.ticket;}
         void run(){
             try{
@@ -67,7 +107,7 @@ final class Transfers {
                             "application/octet-stream",name);
                         if(uri==null)throw new Drive.Failure("无法创建文件");
                     }
-                    d.download(id,resolver,uri);
+                    download();
                 }else{
                     try(Cursor c=resolver.query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                         if(c==null||!c.moveToFirst())throw new Drive.Failure("无法读取文件");
@@ -85,7 +125,14 @@ final class Transfers {
             }catch(Exception e){
                 state="失败 · "+(e instanceof Drive.Failure?e.getMessage():e instanceof SecurityException?"目录权限失效":e.getClass().getSimpleName());
             }
-            h.ui.post(()->{if(h.isDestroyed())return;count--;refresh();});
+            h.ui.post(()->{
+                if(h.isDestroyed())return;
+                if(aria!=null&&aria.paused){
+                    state=aria.cancelled?"已取消":"已暂停";
+                    if(aria.cancelled)aria.clean();
+                }
+                active=false;count--;refresh();
+            });
         }
     }
     final Runnable update=this::refresh;
@@ -94,14 +141,16 @@ final class Transfers {
         h.jobs=new JSONArray();
         for(int i=list.size()-1;i>=0;i--){
             Job j=list.get(i);
-            try{h.jobs.put(Drive.args("index",i,"kind",j.kind,"state",j.state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
+            Aria a=j.aria;
+            try{h.jobs.put(Drive.args("index",i,"key",a==null?"":"a"+i,"engine",j.engine,
+                "workers",a==null?0:a.workers,"speed",a==null?0:a.speed,"kind",j.kind,"state",j.state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
         }
         h.js("transfer("+h.jobs+")");
         if(count>0)h.ui.postDelayed(update,600);
         else if(!scanning&&!h.busy&&h.drive.ticket!=null)h.files();
     }
     void queue(Job job){
-        count++;job.state="等待中";job.d.transferred=0;
+        if(job.active)return;job.active=true;count++;job.state="等待中";job.d.transferred=0;
         files.execute(job::run);
         h.ui.removeCallbacks(update);h.ui.post(update);
     }

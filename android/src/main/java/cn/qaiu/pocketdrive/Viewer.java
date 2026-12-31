@@ -26,6 +26,7 @@ final class Viewer extends Dialog {
     FrameLayout stage;
     TextView note;
     VideoView player;
+    NativePlayer nativePlayer;
     PdfRenderer pdf;
     int page,serial;
     File tmp;
@@ -96,7 +97,7 @@ final class Viewer extends Dialog {
                 if(mime.startsWith("video/")||mime.startsWith("audio/")||magic.startsWith("ID3")||
                     magic.startsWith("OggS")||magic.startsWith("fLaC")||magic.startsWith("RIFF")&&!magic.contains("WEBP")||
                     magic.contains("ftyp")&&!magic.matches("(?s).*ftyp(hei.|avif|mif1).*")||
-                    ext.matches("mp4|m4v|mov|mkv|webm|3gp|avi|mp3|aac|flac|wav|ogg|m4a|opus")){
+                    ext.matches("mp4|m4v|mov|mkv|hevc|h265|x265|m2ts|mts|vob|dts|ac3|eac3|truehd|webm|3gp|avi|mp3|aac|flac|wav|ogg|m4a|opus")){
                     Uri uri=local!=null?Uri.fromFile(local):Uri.parse(link.getURL().toString());
                     post(()->play(uri));return;
                 }
@@ -148,6 +149,10 @@ final class Viewer extends Dialog {
         finally{if(link!=null)link.disconnect();}
     }
     void play(Uri u){
+        try{nativePlayer=new NativePlayer(this,u);nativePlayer.start();}
+        catch(Exception|LinkageError e){if(nativePlayer!=null)nativePlayer.stop();nativePlayer=null;systemPlay(u);}
+    }
+    void systemPlay(Uri u){
         stage.removeAllViews();stage.setBackgroundColor(Color.BLACK);
         player=new VideoView(host);
         MediaController controller=new MediaController(host);
@@ -227,6 +232,7 @@ final class Viewer extends Dialog {
     @Override public void dismiss(){
         if(!stopped){
             stopped=true;
+            if(nativePlayer!=null)nativePlayer.stop();
             if(player!=null){
                 int t=player.getCurrentPosition()/1000;
                 ((MainActivity)host).js("playPosition("+JSONObject.quote(row.optString("file_id"))+","+t+")");

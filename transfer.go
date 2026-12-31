@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -49,54 +48,7 @@ func (a *App) Download(id, name string, expected int64) error {
 	if e != nil {
 		return e
 	}
-	out, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if e != nil {
-		return errors.New("请选一个未占用的文件名")
-	}
-	done := false
-	defer func() {
-		out.Close()
-		if !done {
-			os.Remove(dest)
-		}
-	}()
-	r, e := a.api("file/download", Obj{"file_id": id})
-	if e != nil {
-		return e
-	}
-	u, e := url.Parse(str(r, "download_url"))
-	if e != nil || u.Scheme != "https" || u.User != nil {
-		return errors.New("下载地址无效")
-	}
-	m := &meter{}
-	m.total.Store(expected)
-	ctx, cancel := context.WithCancel(a.ctx)
-	defer cancel()
-	go func() {
-		ticker := time.NewTicker(400 * time.Millisecond)
-		defer ticker.Stop()
-		var last int64
-		then := time.Now()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-ticker.C:
-				n := m.received.Load()
-				wr.EventsEmit(a.ctx, "download-progress", Obj{"id": id, "bytes": n, "total": m.total.Load(), "workers": m.workers.Load(), "speed": max(0, float64(n-last)/now.Sub(then).Seconds())})
-				last = n
-				then = now
-			}
-		}
-	}()
-	if e = retrieve(ctx, u.String(), out, m, cfg.Threads, cfg.Retries, expected); e != nil {
-		return e
-	}
-	if e = out.Close(); e != nil {
-		return e
-	}
-	done = true
-	return nil
+	return a.enqueue(id, name, dest, expected)
 }
 
 func (a *App) Upload(dir string) ([]string, error) {

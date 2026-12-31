@@ -13,8 +13,8 @@ export function bindAndroid() {
     identity(nick, account, device) {
       Object.assign(s, { nick, account, device });
     },
-    settings(sync, down) {
-      Object.assign(s, { sync, down });
+    settings(sync, down, threads = 4, aria = false, builtin = false) {
+      Object.assign(s, { sync, down, threads, engines: { aria }, builtin });
     },
     transfer(jobs) {
       s.jobs = jobs;

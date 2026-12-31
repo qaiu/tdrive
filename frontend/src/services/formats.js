@@ -12,7 +12,7 @@ const types = [
     1,
     "file-video-camera",
     "#7958ec",
-    "mp4 mkv avi webm m4v mov 3gp flv wmv mpg mpeg rmvb m3u8 m2ts",
+    "mp4 mkv avi webm m4v mov 3gp flv wmv mpg mpeg rmvb m3u8 m2ts hevc h265 x265 vob mts",
   ],
   [
     2,
@@ -24,7 +24,7 @@ const types = [
     3,
     "music-notes",
     "#ed518c",
-    "wav ogg mp3 m4a aac opus flac wma ape alac aiff",
+    "wav ogg mp3 m4a aac opus flac wma ape alac aiff dts ac3 eac3 truehd",
   ],
   [4, "document-text", "#ea525b", "pdf"],
   [4, "file-spreadsheet", "#0da77a", "xlsx xls csv et tsv xlsm ods"],

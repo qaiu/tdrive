@@ -1,4 +1,6 @@
 <script setup>
+import NativePlayer from "./NativePlayer.vue";
+import { state } from "../services/state";
 import { resume, position } from "../services/library";
 import { ref, onMounted, onUnmounted } from "vue";
 import { mediaType, source, pdfPage } from "../services/preview";
@@ -7,6 +9,7 @@ const { row } = defineProps({ row: Object });
 const type = mediaType(row),
   group = format(row)[0],
   src = source(row);
+const native = ref(state.engines.mpv && [1, 3].includes(group));
 const page = ref(1),
   count = ref(0),
   image = ref(""),
@@ -57,8 +60,9 @@ onMounted(async () => {
 });
 </script>
 <template>
-  <p v-if="message">{{ message }}</p>
-  <template v-if="type === 'pdf'">
+  <p v-if="message && !native">{{ message }}</p>
+  <NativePlayer v-if="native" :row="row" @fallback="native = false" />
+  <template v-else-if="type === 'pdf'">
     <div class="row">
       <button :disabled="page <= 1 || !!message" @click="pdf(page - 1)">
         上一页</button

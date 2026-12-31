@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p out
+python3 scripts/engines.py android universal android/src/main/assets/engines
 cd android
 bash tests/run.sh
 if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" ]]; then

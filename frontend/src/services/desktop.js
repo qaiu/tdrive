@@ -15,11 +15,24 @@ async function refresh() {
   scope(lib.scope, path);
   update(rows, path.at(-1)?.name || "", s.mode);
 }
+
+let reading = false;
+async function syncDownloads() {
+  if (!s.online || !api().Downloads || reading) return;
+  reading = true;
+  const owner = lib.scope;
+  try {
+    const jobs = await api().Downloads();
+    if (s.online && lib.scope === owner)
+      s.jobs = [
+        ...jobs.map((j) => ({ ...j, kind: 1 })),
+        ...s.jobs.filter((j) => j.kind !== 1),
+      ];
+  } finally {
+    reading = false;
+  }
+}
 export async function initDesktop() {
-  window.runtime?.EventsOn?.("download-progress", (stats) => {
-    const job = s.jobs.find((j) => j.id === stats.id && j.state === "传输中");
-    if (job) Object.assign(job, stats);
-  });
   window.runtime?.OnFileDrop?.((x, y, files) => {
     if (s.online && s.tab < 2 && !s.dialog && !s.busy) desktop("drop", files);
   }, false);
@@ -29,11 +42,17 @@ export async function initDesktop() {
     feedback("请从桌面应用启动，或使用本地界面预览");
     return;
   }
+  s.engines = (await api().Engines?.()) || {};
+  setInterval(() => {
+    if (s.tab === 2 || s.jobs.some((j) => j.kind === 1 && j.state === "传输中"))
+      syncDownloads().catch(() => {});
+  }, 800);
   await run(async () => {
     s.online = await api().Restore();
     if (s.online) {
       scope((await api().Scope?.()) || "");
       Object.assign(s, await api().Folders());
+      await syncDownloads();
       await refresh();
     }
   });
@@ -52,6 +71,7 @@ export async function finishLogin(result) {
   s.online = true;
   scope((await api().Scope?.()) || "");
   Object.assign(s, await api().Folders());
+  await syncDownloads();
   if (result === "session")
     window.alert("系统凭证库不可用，本次登录仅在内存保存");
   return run(refresh);
@@ -193,27 +213,25 @@ export function desktop(action, index) {
         pending = null;
         s.mode = "";
         return refresh();
-      case "download": {
-        const job = {
-          kind: 1,
-          id: row.file_id,
-          name: row.name,
-          total: Number(row.size) || 0,
-          state: "传输中",
-        };
-        s.kind = 1;
-        s.jobs.unshift(job);
-        go(2);
-        try {
-          await api().Download(row.file_id, row.name, Number(row.size) || 0);
-          s.jobs[0].bytes = Number(row.size) || s.jobs[0].bytes;
-          s.jobs[0].state = "已完成";
-        } catch (e) {
-          s.jobs[0].state = String(e);
-          throw e;
-        }
+
+      case "engine":
+        Object.assign(
+          s,
+          await api().EngineOptions(
+            s.concurrent,
+            s.builtin ? 0 : s.rate,
+            s.builtin,
+          ),
+        );
         return;
-      }
+      case "task":
+        await api().ChangeDownload(index.key, index.action, index.limit || 0);
+        return syncDownloads();
+      case "download":
+        await api().Download(row.file_id, row.name, Number(row.size) || 0);
+        s.kind = 1;
+        go(2);
+        return syncDownloads();
       case "folderUpload":
       case "drop":
       case "upload": {

@@ -20,15 +20,16 @@ npm ci
 npm run build
 cd ..
 # Linux (Ubuntu 24.04)
-sudo apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev
+sudo apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev aria2 libmpv2 ffmpeg 7zip ca-certificates
 go test -tags desktop,production,webkit2_41 ./...
 bash scripts/package.sh linux amd64
 # Windows 可在 Linux 下交叉编译，macOS 在 Mac 上打包
 bash scripts/package.sh windows amd64
+# brew install mpv aria2 ca-certificates
 # bash scripts/package.sh darwin arm64
 ```
 
-启动桌面包后点击浏览器授权。桌面端支持目录管理、多选上传和多线程下载，默认保存到系统下载目录，重名自动编号。登录票据存入系统凭证库，凭证库不可用时仅在当前会话使用。桌面端可生成图片、视频及 PDF 缩略图并打开媒体、PDF 和文本。视频编码支持取决于系统 WebView。在「我的」可开启每次询问保存位置，设置单文件下载线程（默认 4 路，最多 16 路）和分段失败重试次数（默认 2 次，范围 0–5）。大于 2 MiB 的文件按 2 MiB 分段，不支持 Range 或分段失败会退回单流。Office 文字提取仍限 Android。
+启动桌面包后点击浏览器授权。桌面端支持目录管理、多选上传和多线程下载，默认保存到系统下载目录，重名自动编号。登录票据存入系统凭证库，凭证库不可用时仅在当前会话使用。桌面端可生成图片、视频及 PDF 缩略图并打开媒体、PDF 和文本。音视频优先使用随包的 libmpv，系统预览作为备选。在「我的」可开启每次询问保存位置，设置单文件下载线程（默认 4 路，最多 16 路）和分段失败重试次数（默认 2 次，范围 0–5）。选择内置分段时，大于 2 MiB 的文件按 2 MiB 分段，不支持 Range 或分段失败会退回单流。Office 文字提取仍限 Android。
 
 在「我的」选择同步源及下载目录。在首页确认后，将源目录单向上传至当前网盘目录，跳过点号开头的项目、符号链接和同名同大小文件。同名不同大小保留副本，不删除文件。退出登录会清除目录设置。网页开发服务器没有原生桥接，无法单独登录。
 
@@ -78,3 +79,18 @@ Windows 文件未做发行商签名。macOS 使用本地 ad hoc 签名，未公�
 - 点搜全盘或相册时按需递归读取目录，支持中止和刷新。限制 3000 个目录、约 50000 项。相册按修改日期分组。大文件从 100 MiB 起，同名同大小仅为疑似重复，删除前请核对路径。
 - 多选支持批量复制、移动和文件下载。Android 批量下载需先指定下载目录。点击 ZIP 可先缓存并列出目录，再按条目解压上传至当前云端目录，重名保留副本。最多 3000 个条目，单个文件上限 128 MiB，不支持加密 ZIP。
 - 在我的页面选择相机相册或同步源后可开启自动备份。只在应用前台空闲时每 15 分钟尝试上传至根目录，与手动同步的当前目录目标不同。只按同名同大小判断是否跳过，不会同步删除。请注意流量消耗。
+
+## 原生引擎 0.8.0
+
+解压桌面包请保留 TDrive 旁边的 engines 目录。引擎来源、版本与许可证见 [组件说明](scripts/licenses/ENGINES.md)。打包脚本从上游取 Windows 与 Android 组件并核对 SHA-256，Linux 和 macOS 从对应架构的本机构建环境收集依赖。只执行 go build 时没有配套引擎，继续使用系统预览和内置下载。开发时可设置 TDRIVE_ENGINE_CACHE 指向上游归档缓存目录。
+
+- 桌面端在「我的 → 下载偏好」选择 aria2 或内置分段，1–16 路、同时 1–6 个文件。并发与速率设置在任务下次启动生效。全局预算按最大任务数平分，单文件可进一步限速。启用限速时 aria2 不可用会提示失败，以免静默超速。
+- 桌面端按登录凭据隔离队列。重启后在传输页点继续，重新获取地址。仅在源文件校验标识一致且 aria2 控制文件可用时续传。取消清除临时文件，已完成文件不覆盖。内置分段恢复时重新下载。Windows ARM64 依赖 x64 兼容层运行 aria2c。
+- Android ARM64 优先使用 aria2，先写私有缓存，再复制到系统文件选择器授权的位置，需要临时空间。暂停和继续限当前会话。其他 ABI、设备不允许执行或引擎不可用时回退内置下载。Android 和桌面均通过标准输入传递签名链接，不开 aria2 RPC 端口。
+- 桌面使用独立 libmpv 播放窗口，在主窗口切换音轨、内嵌字幕、倍速、软解和声道。Android 用 SurfaceView 显示，播放栏「更多」包含软解和系统预览。硬解优先，默认禁用音频直通并混音为双声道。检测不到音频输出格式时尝试其他音轨，该检查无法检测设备静音或音轨中的静音内容。
+- Linux 集成测试使用本地 HTTP Range 服务及 FFmpeg 生成的 H.265 MKV，不需要网盘凭据。合成音轨包括 DTS、E-AC-3、TrueHD 5.1 和 AAC 2.0，测试使用虚拟音视频输出。
+
+```sh
+ARIA="$(command -v aria2c)" go test -tags desktop,production,webkit2_41 ./...
+TEST_MPV=libmpv.so.2 TEST_MKV="$(mktemp -d)/tracks.mkv" bash scripts/test-media.sh
+```

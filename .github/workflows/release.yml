@@ -67,7 +67,7 @@ jobs:
           - { os: windows, arch: arm64, runner: ubuntu-24.04 }
           - { os: linux, arch: amd64, runner: ubuntu-24.04 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: darwin, arch: amd64, runner: macos-15 }
+          - { os: darwin, arch: amd64, runner: macos-15-intel }
           - { os: darwin, arch: arm64, runner: macos-15 }
           - { os: android, arch: universal, runner: ubuntu-24.04 }
     steps:
@@ -87,9 +87,13 @@ jobs:
         with:
           go-version-file: go.mod
       - if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev aria2 libmpv2 ffmpeg
+      - if: matrix.os == 'darwin'
+        run: brew install mpv aria2 ca-certificates
       - if: matrix.os == 'linux' && matrix.arch == 'amd64'
-        run: go test -tags desktop,production,webkit2_41 ./...
+        run: |
+          ARIA="$(which aria2c)" go test -tags desktop,production,webkit2_41 ./...
+          TEST_MPV=libmpv.so.2 TEST_MKV="$RUNNER_TEMP/tracks.mkv" bash scripts/test-media.sh
       - if: matrix.os != 'android'
         run: bash scripts/package.sh ${{ matrix.os }} ${{ matrix.arch }}
       - if: matrix.os == 'android'

@@ -2,12 +2,13 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'cn.qaiu.pocketdrive'
     compileSdk 35
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/*.so"] } }
     defaultConfig {
         applicationId 'cn.qaiu.pocketdrive'
         minSdk 26
         targetSdk 35
-        versionCode 11
-        versionName '0.7.0'
+        versionCode 12
+        versionName '0.8.0'
     }
 }
 dependencies { implementation 'com.google.zxing:core:3.5.3' }

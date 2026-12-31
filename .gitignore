@@ -10,3 +10,4 @@
 /TDrive
 /TDrive.exe
 *.syso
+/android/src/main/jniLibs/

@@ -312,6 +312,9 @@ public class MainActivity extends Activity {
                     case "selectDown":transfers.pick("down");break;
                     case "resetDirs":if(transfers.count==0&&!transfers.scanning)transfers.reset();else hint("请等待传输完成");break;
                     case "retry":transfers.retry(i);break;
+                    case "pause":case "resume":case "cancelDownload":transfers.control(i,a.equals("cancelDownload")?"cancel":a);break;
+                    case "threads":if(i>=1&&i<=16) getPreferences(0).edit().putInt("threads",i).apply();break;
+                    case "useBuiltin":getPreferences(0).edit().putBoolean("useBuiltin",i!=0).apply();break;
                     case "refresh":files();break;
                     case "up":if(!dirs.empty())dirs.pop();else mode=null;files();break;
                     case "root":dirs.clear();mode=null;js("go(1)");files();break;
@@ -330,7 +333,7 @@ public class MainActivity extends Activity {
                     case "mkdir":input(null);break;
                     case "upload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);break;
                     case "logout":if(transfers.count>0||transfers.scanning){hint("请等待传输完成");return;}confirm("退出本机登录并重置目录授权？云端文件会保留。",()->{
-                        epoch++;transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
+                        epoch++;transfers.clearParts();transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
                         layout.removeAllViews();shell.destroy();shell=null;ready=false;login();layout.requestApplyInsets();
                     });break;
                 }
