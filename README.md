@@ -46,7 +46,7 @@ gradle assembleDebug
 
 ## 发布
 
-推送 main 仅构建。推送 v 开头的标签会自动创建 Release，手动发布 GitHub Release（包括预发布）也会触发构建。Actions 构建 Windows、Linux、macOS 各 amd64 和 arm64 版本，以及 Android 通用 APK。全部成功后把 7 个包和 SHA256SUMS.txt 附到同一 Release。重复运行会替换同名附件。构建失败时可从成功的任务下载单独的 Actions artifact。
+平常推送 main 仅构建。以严格格式 `release: v主版本.次版本.修订号` 作为 main 最新提交标题可创建新版本，拒绝复用已存在的标签。推送 v 开头的标签会自动创建 Release，手动发布 GitHub Release（包括预发布）也会触发构建。Actions 构建 Windows、Linux、macOS 各 amd64 和 arm64 版本，以及 Android 通用 APK。将已成功构建的包和 SHA256SUMS.txt 附到同一 Release，单个平台构建失败时可重跑失败任务补齐。重复运行会替换同名附件。构建失败时可从成功的任务下载单独的 Actions artifact。
 
 在 Actions → Release 手动运行时，留空 tag 只生成构建产物。输入新版本号会从所选提交创建标签和 Release。输入已有标签可重新构建并更新附件。请仅使用可信代码的标签，发布前核对版本号和 Android versionCode。
 
