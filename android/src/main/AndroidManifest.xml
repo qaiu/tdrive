@@ -9,5 +9,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <provider android:name=".ExternalOpen" android:authorities="cn.qaiu.pocketdrive.files" android:exported="false" android:grantUriPermissions="true"/>
     </application>
 </manifest>

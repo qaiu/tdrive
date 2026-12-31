@@ -16,7 +16,7 @@ const page = ref(1),
   message = ref("加载中…"),
   text = ref("");
 function fail() {
-  message.value = "无法预览此文件，请下载后打开";
+  message.value = "无法预览此文件，可用其他应用打开或下载后查看";
 }
 async function pdf(n) {
   message.value = "正在渲染…";

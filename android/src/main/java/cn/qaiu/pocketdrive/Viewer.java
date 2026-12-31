@@ -56,6 +56,10 @@ final class Viewer extends Dialog {
         TextView title=text(row.optString("name"),16);
         title.setSingleLine();title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView external=text("用其他应用打开",14);
+        external.setTextColor(dark()?0xff98b4ff:0xff3155ee);
+        external.setOnClickListener(v->openExternal());
+        bar.addView(external,dp(112),dp(54));
         button(bar,"更多",()->{dismiss();menu.run();});
         stage=new FrameLayout(host);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
@@ -76,8 +80,14 @@ final class Viewer extends Dialog {
             stage.removeAllViews();
             LinearLayout box=new LinearLayout(host);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);
             box.addView(text(s,16),-1,dp(100));
+            button(box,"用其他应用打开",this::openExternal);
+            ((TextView)box.getChildAt(box.getChildCount()-1)).setLayoutParams(new LinearLayout.LayoutParams(-1,dp(54)));
             button(box,"下载",()->{dismiss();((MainActivity)host).saveCopy(row);});stage.addView(box,-1,-1);
         });
+    }
+    void openExternal(){
+        dismiss();
+        ExternalOpen.start((MainActivity)host,row);
     }
     void load(){
         try{
@@ -108,7 +118,7 @@ final class Viewer extends Dialog {
                 boolean plain=mime.startsWith("text/")||ext.matches("txt|log|md|csv|json|xml|html|java|py|js|css|yaml|yml|ini|sql|srt|kt|cpp|c|h|go");
                 if(!document&&!image&&!office){
                     if(!plain&&(magic.indexOf(0)>=0||magic.startsWith("PK")||magic.startsWith("ÐÏ"))){
-                        fail("该格式请下载后用其他应用打开");return;
+                        post(this::openExternal);return;
                     }
                     byte[] b=new byte[1024*1024];int pos=0;
                     while(pos<b.length){int r=in.read(b,pos,b.length-pos);if(r<0)break;pos+=r;}

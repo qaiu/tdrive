@@ -143,9 +143,18 @@ final class Drive {
         return out;
     }
     HttpURLConnection content(String id)throws Exception{
+        return content(id,0,null);
+    }
+    HttpURLConnection content(String id,long start,String tag)throws Exception{
         String url=api("file/download","file_id",id).getString("download_url");
         HttpURLConnection c=open(url);
         for(int hops=0;;hops++){
+            if(start>0){
+                c.setRequestProperty("Accept-Encoding","identity");
+                c.setRequestProperty("Range","bytes="+start+"-");
+                if(tag!=null)c.setRequestProperty("If-Range",tag);
+            }
+            track(c);
             int status=c.getResponseCode();
             if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)break;
             String target=c.getHeaderField("Location");
@@ -157,7 +166,8 @@ final class Drive {
         return c;
     }
     byte[] range(String url,long start,long end,long total,String etag)throws Exception{
-        HttpURLConnection c=open(url);
+        checkDownload();
+        HttpURLConnection c=track(open(url));
         try{
             c.setRequestProperty("Accept-Encoding","identity");
             c.setRequestProperty("Range","bytes="+start+"-"+end);
@@ -171,7 +181,7 @@ final class Drive {
                 if(in.read()!=-1)throw new IOException("range length");
             }
             return part;
-        }finally{c.disconnect();}
+        }finally{connections.remove(c);c.disconnect();}
     }
     void chunks(HttpURLConnection c,OutputStream dest,long total)throws Exception{
         final int unit=1024*1024;
@@ -180,20 +190,193 @@ final class Drive {
         java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(3);
         ArrayDeque<java.util.concurrent.Future<byte[]>> queue=new ArrayDeque<>();
         try{
-            for(long next=0;next<total||!queue.isEmpty();){
+            for(long next=controlled&&spool!=null?transferred:0;next<total||!queue.isEmpty();){
+                checkDownload();
                 while(next<total&&queue.size()<3){
                     long start=next,end=Math.min(total,next+unit)-1;
                     queue.add(pool.submit(()->range(url,start,end,total,etag)));
                     next=end+1;
                 }
                 byte[] bytes=queue.remove().get();
+                checkDownload();
                 dest.write(bytes);transferred+=bytes.length;
             }
             if(transferred!=total)throw new IOException("size");
         }finally{pool.shutdownNow();}
     }
     volatile long expected=-1;
+
+    // Transfer controls. Only queued transfer jobs enable these.
+    static final class Stopped extends IOException {
+        Stopped(){super("传输已停止");}
+    }
+    final Object gate=new Object();
+    volatile boolean controlled,paused,cancelled;
+    volatile boolean interruptedUpload;
+    volatile String note="";
+    volatile File spool;
+    long spoolTotal=-1;
+    String spoolTag;
+    boolean spoolComplete;
+    final Set<HttpURLConnection> connections=Collections.synchronizedSet(new HashSet<HttpURLConnection>());
+
+    HttpURLConnection track(HttpURLConnection c){
+        if(!controlled)return c;
+        synchronized(gate){
+            connections.add(c);
+            if(cancelled || paused && spool!=null)disconnectLater(Collections.singletonList(c));
+        }
+        return c;
+    }
+    static void disconnectLater(Collection<HttpURLConnection> list){
+        final ArrayList<HttpURLConnection> copy=new ArrayList<>(list);
+        if(copy.isEmpty())return;
+        Thread t=new Thread(()->{for(HttpURLConnection c:copy)try{c.disconnect();}catch(Exception ignored){}},"transfer-stop");
+        t.setDaemon(true);t.start();
+    }
+    void stopControlled(boolean cancel,boolean holdUpload){
+        synchronized(gate){
+            if(cancel){cancelled=true;paused=false;}
+            else {paused=true;if(holdUpload)interruptedUpload=true;}
+            gate.notifyAll();
+            if(cancel||!holdUpload){
+                ArrayList<HttpURLConnection> copy;
+                synchronized(connections){copy=new ArrayList<>(connections);}
+                disconnectLater(copy);
+            }
+        }
+    }
+    void continueControlled(){
+        synchronized(gate){paused=false;gate.notifyAll();}
+    }
+    void resetInterruptedUpload(){
+        synchronized(gate){interruptedUpload=paused;}
+    }
+    void resetControl(){
+        synchronized(gate){paused=false;cancelled=false;interruptedUpload=false;connections.clear();}
+    }
+    void checkDownload()throws Stopped{
+        if(controlled&&(paused||cancelled))throw new Stopped();
+    }
+    void uploadGate()throws IOException{
+        if(!controlled)return;
+        synchronized(gate){
+            while(paused&&!cancelled){
+                try{gate.wait();}
+                catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+            }
+            if(cancelled)throw new Stopped();
+        }
+    }
+    void cleanSpool(){
+        File f=spool;
+        if(f!=null)f.delete();
+        spoolTotal=-1;spoolTag=null;spoolComplete=false;
+    }
+
+    static String validator(HttpURLConnection c){
+        String tag=c.getHeaderField("ETag");
+        if(tag==null||tag.startsWith("W/"))tag=c.getHeaderField("Last-Modified");
+        return tag;
+    }
+    void resumableDownload(String id,android.content.ContentResolver resolver,Uri dest)throws Exception{
+        checkDownload();
+        connections.clear();
+        if(!spoolComplete&&spoolTotal>0&&spool.exists()&&spool.length()==spoolTotal){
+            spoolComplete=true;
+            transferred=spoolTotal;
+        }
+        if(!spoolComplete){
+            long offset=spool.exists()?spool.length():0;
+            if(spoolTotal<0&&offset>0)offset=0;
+            HttpURLConnection c=content(id,spoolComplete?0:offset,spoolTag);
+            try{
+                checkDownload();
+                int status=c.getResponseCode();
+                String tag=validator(c);
+                if(offset>0){
+                    boolean resumed=status==206&&spoolTotal>0&&
+                        c.getHeaderField("Content-Range")!=null&&
+                        c.getHeaderField("Content-Range").equals("bytes "+offset+"-"+(spoolTotal-1)+"/"+spoolTotal)&&
+                        (spoolTag==null||tag==null||spoolTag.equals(tag));
+                    if(!resumed){
+                        // The server ignored the range or the remote file changed.
+                        if(status!=200||spoolTotal>=0&&c.getContentLengthLong()>=0&&
+                            (c.getContentLengthLong()!=spoolTotal||spoolTag!=null&&tag!=null&&!spoolTag.equals(tag))){
+                            if(status!=200){
+                                connections.remove(c);c.disconnect();
+                                c=content(id);status=c.getResponseCode();
+                            }
+                        }
+                        offset=0;
+                        note="服务器未继续上次的下载，已从头重新下载";
+                    }
+                }
+                if(status!=200&&!(offset>0&&status==206))throw new Failure("下载失败 HTTP "+status);
+                long total=offset>0?spoolTotal:c.getContentLengthLong();
+                if(offset==0){
+                    spoolTotal=total;
+                    spoolTag=validator(c);
+                }
+                if(total>=0)expected=total;
+                transferred=offset;
+                boolean fallback=false;
+                if(total>=4194304&&offset==0){
+                    try(OutputStream out=new FileOutputStream(spool,false)){
+                        chunks(c,out,total);
+                    }catch(java.util.concurrent.ExecutionException failed){
+                        checkDownload();
+                        fallback=true;
+                    }catch(Stopped stopped){throw stopped;}
+                    finally{checkDownload();}
+                }else{
+                    try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(spool,offset>0)){
+                        copyDownload(in,out);
+                    }
+                }
+                if(fallback){
+                    connections.remove(c);c.disconnect();
+                    transferred=0;spoolTotal=-1;spoolTag=null;
+                    c=content(id);
+                    if(c.getResponseCode()!=200)throw new Failure("下载失败 HTTP "+c.getResponseCode());
+                    total=c.getContentLengthLong();
+                    spoolTotal=total;spoolTag=validator(c);
+                    if(total>=0)expected=total;
+                    try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(spool,false)){
+                        copyDownload(in,out);
+                    }
+                }
+                checkDownload();
+                if(total>=0&&spool.length()!=total)throw new Failure("下载不完整，请重试");
+                spoolComplete=true;
+                transferred=spool.length();
+            }finally{connections.remove(c);c.disconnect();}
+        }
+        synchronized(gate){
+            checkDownload();
+            saving=true;
+        }
+        if(onSaving!=null)onSaving.run();
+        try(InputStream in=new FileInputStream(spool)){
+            stream(in,output(resolver,dest),false);
+        }
+        cleanSpool();
+    }
+    volatile boolean saving;
+    volatile Runnable onSaving;
+    void copyDownload(InputStream in,OutputStream out)throws IOException{
+        byte[] block=new byte[65536];
+        int n;
+        while(true){
+            checkDownload();
+            n=in.read(block);
+            if(n==-1)break;
+            out.write(block,0,n);
+            transferred+=n;
+        }
+    }
     void download(String id,android.content.ContentResolver resolver,Uri dest)throws Exception{
+        if(spool!=null){resumableDownload(id,resolver,dest);return;}
         transferred=0;
         HttpURLConnection c=content(id);
         try{
@@ -212,11 +395,15 @@ final class Drive {
             if(expected>=0&&transferred!=expected)throw new Failure("下载不完整，请重试");
         }finally{c.disconnect();}
     }
+    static final class UploadDisconnected extends IOException {
+        UploadDisconnected(){super("上传连接已断开");}
+    }
     static OutputStream output(android.content.ContentResolver r,Uri uri)throws Exception{
         try{return r.openOutputStream(uri,"wt");}
         catch(FileNotFoundException e){return r.openOutputStream(uri,"w");}
     }
     void upload(String dir,String name,long size,InputStream in)throws Exception{
+        uploadGate();
         if(size<0)throw new Failure("无法读取文件大小");
         JSONObject start=api("file/upload","parent_dir_id",dir,"file_name",name,"file_size",size,
             "conflict_resolution_strategy","rename","is_multipart",false);
@@ -228,6 +415,7 @@ final class Drive {
             throw new Failure("存储地址异常");
         HttpURLConnection c=open(url.toASCIIString());
         try {
+            uploadGate();
             c.setRequestMethod("PUT");
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(size);
@@ -237,10 +425,31 @@ final class Drive {
                 if(key.matches("(?i)authorization|content-type|content-md5|x-cos-[a-z0-9-]+"))
                     c.setRequestProperty(key,headers.getString(key));
             }
-            stream(in,c.getOutputStream(),true);
-            if(c.getResponseCode()/100!=2)throw new Failure("上传失败 HTTP "+c.getResponseCode());
-        } finally{c.disconnect();}
-        finishing=true;
+            track(c);
+            InputStream gated=new FilterInputStream(in){
+                @Override public int read(byte[] b)throws IOException{return read(b,0,b.length);}
+                @Override public int read(byte[] b,int off,int len)throws IOException{
+                    uploadGate();
+                    int n=super.read(b,off,len);
+                    synchronized(gate){
+                        if(controlled&&cancelled)throw new Stopped();
+                    }
+                    return n;
+                }
+            };
+            try{
+                stream(gated,c.getOutputStream(),true);
+                if(c.getResponseCode()/100!=2)throw new Failure("上传失败 HTTP "+c.getResponseCode());
+            }catch(Exception e){
+                if(controlled&&!cancelled&&interruptedUpload)throw new UploadDisconnected();
+                throw e;
+            }
+        } finally{connections.remove(c);c.disconnect();}
+        synchronized(gate){
+            if(controlled&&cancelled)throw new Stopped();
+            finishing=true;
+            if(controlled){paused=false;gate.notifyAll();}
+        }
         api("file/upload/complete","task_id",start.getString("task_id"),"confirm_key",start.getString("confirm_key"));
     }
 }

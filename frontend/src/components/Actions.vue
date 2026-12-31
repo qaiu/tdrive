@@ -10,8 +10,20 @@ import {
 } from "../services/library";
 import { size } from "../services/formats";
 import { computed } from "vue";
+import { mediaType } from "../services/preview";
 const d = computed(() => s.dialog),
   r = computed(() => d.value.row);
+const previewable = computed(() => {
+  if (r.value.folder) return false;
+  const ext = r.value.name.split(".").pop().toLowerCase();
+  return (
+    !!mediaType(r.value) ||
+    (mobile &&
+      "docx xlsx pptx odt ods odp html yml ini srt kt cpp c h css"
+        .split(" ")
+        .includes(ext))
+  );
+});
 </script>
 <template>
   <h3>{{ r.name }}</h3>
@@ -23,6 +35,12 @@ const d = computed(() => s.dialog),
       打开所在目录
     </button>
     <template v-if="!r.folder">
+      <button class="line" v-if="previewable" @click="action('preview', r)">
+        {{ mobile ? "在应用内打开" : "应用内预览" }}
+      </button>
+      <button class="line" @click="action('external', r)">
+        用其他应用打开
+      </button>
       <button class="line" @click="action('cache', r)">
         {{ has(lib.saved, r) ? "移除离线副本" : "缓存到本机" }}
       </button>
@@ -55,7 +73,10 @@ const d = computed(() => s.dialog),
   >
   <template v-else-if="d.type === 'zipAsk'"
     ><p>将 ZIP 缓存到本机后查看目录。需要 {{ size(r.size) }} 空间。</p>
-    <button class="primary" @click="readZip(r)">缓存并打开</button></template
+    <button class="primary" @click="readZip(r)">缓存并打开</button>
+    <button class="line" @click="action('external', r)">
+      用其他应用打开
+    </button></template
   >
   <template v-else>
     <small>解压单个文件到云端「{{ s.folder || "根目录" }}」，上限 128 MB</small>

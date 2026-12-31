@@ -85,8 +85,11 @@ func (a *App) uploadOne(dir, path string) error {
 		return errors.New("文件不可读")
 	}
 	job := a.newUpload(stat.Name(), stat.Size())
-	e = a.sendUpload(dir, f, stat, job)
-	if e != nil {
+	e = a.resumableUpload(dir, path, f, stat, job)
+	if e != nil && a.cancelledUpload(job) {
+		e = errUploadCancelled
+		a.setUpload(job, "已取消", nil)
+	} else if e != nil {
 		a.setUpload(job, "失败", e)
 	} else {
 		a.ups.Lock()
@@ -97,6 +100,9 @@ func (a *App) uploadOne(dir, path string) error {
 	return e
 }
 func (a *App) sendUpload(dir string, f *os.File, stat os.FileInfo, job *UploadJob) error {
+	if e := a.waitUpload(job, nil); e != nil {
+		return e
+	}
 	a.setUpload(job, "传输中", nil)
 	r, e := a.api("file/upload", Obj{"parent_dir_id": dir, "file_name": stat.Name(), "file_size": stat.Size(), "conflict_resolution_strategy": "rename", "is_multipart": false})
 	if e != nil || r["is_quick_upload"] == true {
@@ -114,8 +120,20 @@ func (a *App) sendUpload(dir string, f *os.File, stat os.FileInfo, job *UploadJo
 	if !(strings.HasSuffix(h, ".myqcloud.com") || strings.HasSuffix(h, ".tencentcos.cn") || strings.HasSuffix(h, ".data-tencentsmh.com")) {
 		return errors.New("存储地址错误")
 	}
+	if e := a.waitUpload(job, nil); e != nil {
+		return e
+	}
 	body := &countingReader{src: f, a: a, j: job}
-	req, e := http.NewRequestWithContext(a.ctx, "PUT", u.String(), body)
+	ctx, cancel := a.beginUploadPut(job)
+	defer cancel()
+	defer func() {
+		a.ups.Lock()
+		body.abandoned = true
+		job.ctl.abort = nil
+		job.ctl.signal()
+		a.ups.Unlock()
+	}()
+	req, e := http.NewRequestWithContext(ctx, "PUT", u.String(), body)
 	if e != nil {
 		return e
 	}
@@ -136,11 +154,14 @@ func (a *App) sendUpload(dir string, f *os.File, stat os.FileInfo, job *UploadJo
 	put := http.Client{Timeout: 6 * time.Hour, CheckRedirect: client.CheckRedirect}
 	resp, e := put.Do(req)
 	if e != nil {
-		return e
+		return uploadPutError{e}
 	}
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return errors.New("上传失败")
+		return uploadPutError{errors.New("上传失败")}
+	}
+	if a.cancelledUpload(job) {
+		return errUploadCancelled
 	}
 	a.setUpload(job, "处理中", nil)
 	_, e = a.api("file/upload/complete", Obj{"task_id": r["task_id"], "confirm_key": r["confirm_key"]})

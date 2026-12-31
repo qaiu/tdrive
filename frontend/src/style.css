@@ -1476,3 +1476,57 @@ nav button:not(.active) {
   background: #f0445a;
   box-shadow: 0 0 0 2px var(--panel);
 }
+
+/* Android: keep the navigation flush with the bottom of the WebView.
+   The native root already applies the system-bar inset exactly once. */
+.mobile {
+  --bottom-nav: 60px;
+}
+.mobile nav {
+  position: fixed;
+  top: auto;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+  border-radius: 0;
+  min-height: 0;
+}
+.android-native .mobile nav {
+  padding-bottom: 4px;
+}
+.mobile nav button {
+  justify-content: center;
+  padding: 3px 4px;
+  gap: 2px;
+  line-height: 1.2;
+}
+.mobile nav button svg {
+  width: 24px;
+  height: 24px;
+}
+.mobile main {
+  padding-bottom: calc(var(--bottom-nav) + 12px);
+}
+.mobile .add-anchor,
+.mobile .agent {
+  bottom: calc(var(--bottom-nav) + 12px);
+}
+.mobile .agent .agent-panel {
+  bottom: calc(var(--bottom-nav) + 76px);
+}
+/* The file name should sit directly beside its thumbnail. */
+.entry > .thumb {
+  flex: 0 0 auto;
+}
+.entry > span:not(.thumb) {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
+  padding-left: 6px;
+}
+.grid .entry > span:not(.thumb),
+.album .entry > span:not(.thumb) {
+  text-align: center;
+  padding-left: 0;
+}

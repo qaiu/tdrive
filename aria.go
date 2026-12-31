@@ -109,7 +109,12 @@ func (a *App) Downloads() []DownloadJob {
 func (j *DownloadJob) partial() string {
 	return filepath.Join(filepath.Dir(j.Path), ".tdrive-"+j.Key+".part")
 }
-func cleanPart(file string) { os.Remove(file); os.Remove(file + ".aria2") }
+func cleanPart(file string) {
+	os.Remove(file)
+	os.Remove(file + ".aria2")
+	os.Remove(file + ".resume")
+	os.Remove(file + ".resume.tmp")
+}
 func (a *App) ChangeDownload(key, action string, limit int) error {
 	q := &a.queue
 	q.Lock()
@@ -135,6 +140,9 @@ func (a *App) ChangeDownload(key, action string, limit int) error {
 			}
 		case "resume":
 			if q.workers[j.Key] == nil {
+				j.State = "等待中"
+			} else if j.State == "已暂停" {
+				// The previous worker is still stopping; start again once it exits.
 				j.State = "等待中"
 			}
 		case "limit":
@@ -259,7 +267,7 @@ func (a *App) transfer(ctx context.Context, j *DownloadJob, s DownloadJob, cfg D
 		}
 	}
 	ok := false
-	if _, e := os.Stat(ariaPath()); e == nil && !cfg.Builtin {
+	if _, e := os.Stat(ariaPath()); e == nil && !cfg.Builtin && !(exists(part+".resume") && limit == 0) {
 		report("aria2", -1, 0, 0)
 		for attempt := 0; attempt < 2; attempt++ {
 			if ctx.Err() != nil {
@@ -295,19 +303,24 @@ func (a *App) transfer(ctx context.Context, j *DownloadJob, s DownloadJob, cfg D
 		if limit > 0 {
 			return errors.New("aria2 不可用，无法保证限速")
 		}
-		cleanPart(part)
-		report("内置分段", 0, 1, 0)
+		if !exists(part + ".resume") {
+			cleanPart(part)
+		}
+		initial := int64(0)
+		if exists(part + ".resume") {
+			initial = s.Bytes
+		}
+		report("内置分段", initial, 1, 0)
 		src, e := a.signedURL(s.ID)
 		if e != nil {
 			return e
 		}
-		f, e := os.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return errors.New("无法创建临时文件")
-		}
 		m := &meter{}
 		done := make(chan struct{})
-		go func() { defer close(done); e = retrieve(ctx, src, f, m, cfg.Threads, cfg.Retries, s.Total) }()
+		go func() {
+			defer close(done)
+			e = resumableRetrieve(ctx, src, part, m, cfg.Threads, cfg.Retries, s.Total)
+		}()
 		var last int64
 		for running := true; running; {
 			select {
@@ -319,10 +332,15 @@ func (a *App) transfer(ctx context.Context, j *DownloadJob, s DownloadJob, cfg D
 				last = n
 			}
 		}
-		ce := f.Close()
-		if e != nil || ce != nil {
-			cleanPart(part)
-			return errors.New("下载中断，请重试")
+		report("内置分段", m.received.Load(), 0, 0)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if e != nil {
+			if !exists(part + ".resume") {
+				cleanPart(part)
+			}
+			return fmt.Errorf("下载中断，请重试：%w", e)
 		}
 	}
 	if ctx.Err() != nil {

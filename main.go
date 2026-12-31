@@ -44,7 +44,7 @@ func main() {
 	err := wails.Run(&options.App{Title: "T盘", Frameless: runtime.GOOS == "windows", Width: 1160, Height: 800, MinWidth: 840, MinHeight: 600,
 		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		AssetServer: &assetserver.Options{Assets: root, Handler: http.HandlerFunc(a.media)}, Linux: &linux.Options{Icon: icon},
-		OnShutdown: func(ctx context.Context) { a.player.stop(); a.queue.stop() }, OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
+		OnShutdown: func(ctx context.Context) { a.cancelUploads(); a.player.stop(); a.queue.stop() }, OnStartup: func(ctx context.Context) { a.ctx = ctx }, Bind: []interface{}{a}})
 	if err != nil {
 		println(err.Error())
 	}

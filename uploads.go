@@ -21,6 +21,8 @@ type UploadJob struct {
 	Speed int64  `json:"speed"`
 	Kind  int    `json:"kind"`
 	Error string `json:"error,omitempty"`
+	Note  string `json:"note,omitempty"`
+	ctl   *uploadControl
 }
 
 type uploads struct {
@@ -44,7 +46,7 @@ func (a *App) ClearUploads() []UploadJob {
 	a.ups.Lock()
 	kept := a.ups.jobs[:0]
 	for _, j := range a.ups.jobs {
-		if j.State != "已完成" && j.State != "失败" {
+		if j.State != "已完成" && j.State != "失败" && j.State != "已取消" {
 			kept = append(kept, j)
 		}
 	}
@@ -71,7 +73,7 @@ func (a *App) emitUploads(force bool) {
 func (a *App) newUpload(name string, total int64) *UploadJob {
 	var nonce [8]byte
 	rand.Read(nonce[:])
-	j := &UploadJob{Key: "u" + fmt.Sprintf("%x", nonce), Name: name, State: "等待中", Total: total}
+	j := &UploadJob{Key: "u" + fmt.Sprintf("%x", nonce), Name: name, State: "等待中", Total: total, ctl: &uploadControl{wake: make(chan struct{})}}
 	a.ups.Lock()
 	if len(a.ups.jobs) > 500 {
 		kept := a.ups.jobs[:0]
@@ -90,6 +92,15 @@ func (a *App) newUpload(name string, total int64) *UploadJob {
 
 func (a *App) setUpload(j *UploadJob, state string, err error) {
 	a.ups.Lock()
+	if u := j.ctl; u != nil {
+		if state == "传输中" && u.paused {
+			state = "已暂停"
+		}
+		if state == "处理中" {
+			u.paused = false
+			u.signal()
+		}
+	}
 	j.State = state
 	if err != nil {
 		j.Error = err.Error()
@@ -109,15 +120,33 @@ type countingReader struct {
 	j          *UploadJob
 	stamp      time.Time
 	stampBytes int64
+	abandoned  bool
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
+	if err := c.a.waitUpload(c.j, c); err != nil {
+		return 0, err
+	}
+	if len(p) > 64*1024 {
+		p = p[:64*1024]
+	}
 	n, err := c.src.Read(p)
+	if c.a.cancelledUpload(c.j) {
+		return 0, errUploadCancelled
+	}
 	if n > 0 {
 		now := time.Now()
 		c.a.ups.Lock()
+		if c.abandoned {
+			c.a.ups.Unlock()
+			return 0, errUploadCancelled
+		}
 		c.j.Bytes += int64(n)
-		if c.stamp.IsZero() {
+		if c.j.ctl != nil && c.j.ctl.paused {
+			c.j.Speed = 0
+			c.stamp = time.Time{}
+		} else if c.stamp.IsZero() {
+
 			c.stamp, c.stampBytes = now, c.j.Bytes-int64(n)
 		} else if dt := now.Sub(c.stamp).Seconds(); dt >= 0.5 {
 			inst := float64(c.j.Bytes-c.stampBytes) / dt

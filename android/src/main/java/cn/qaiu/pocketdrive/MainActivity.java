@@ -75,6 +75,29 @@ public class MainActivity extends Activity {
         try{startActivity(new Intent(Intent.ACTION_VIEW,page).addCategory(Intent.CATEGORY_BROWSABLE));}
         catch(ActivityNotFoundException e){hint("未找到可用的浏览器");}
     }
+    WindowInsets windowInsets;
+    void applyInsets(){
+        WindowInsets i=windowInsets;
+        if(i==null&&layout!=null)i=layout.getRootWindowInsets();
+        if(i==null||layout==null)return;
+        int left=i.getSystemWindowInsetLeft(),top=i.getSystemWindowInsetTop();
+        int right=i.getSystemWindowInsetRight(),bottom=i.getSystemWindowInsetBottom();
+        View decor=getWindow().getDecorView();
+        if(layout.getWidth()>0&&layout.getHeight()>0&&decor.getWidth()>0&&decor.getHeight()>0){
+            // Only pad by the part of the system bars (or keyboard) that actually
+            // overlaps this view. Older or OEM windows may already be inset by the decor.
+            int[] pos=new int[2],origin=new int[2];
+            layout.getLocationInWindow(pos);decor.getLocationInWindow(origin);
+            int x=pos[0]-origin[0],y=pos[1]-origin[1];
+            left=Math.max(0,Math.min(left,left-x));
+            top=Math.max(0,Math.min(top,top-y));
+            right=Math.max(0,Math.min(right,x+layout.getWidth()-(decor.getWidth()-right)));
+            bottom=Math.max(0,Math.min(bottom,y+layout.getHeight()-(decor.getHeight()-bottom)));
+        }
+        if(shell==null){left+=dp(14);right+=dp(14);top+=dp(16);bottom+=dp(8);}
+        if(layout.getPaddingLeft()!=left||layout.getPaddingTop()!=top||layout.getPaddingRight()!=right||layout.getPaddingBottom()!=bottom)
+            layout.setPadding(left,top,right,bottom);
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         skin=getPreferences(0).getInt("skin",0);
@@ -82,9 +105,13 @@ public class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         palette();
         layout.setOnApplyWindowInsetsListener((v,i)->{
-            if(shell!=null)v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());else v.setPadding(dp(14),i.getSystemWindowInsetTop()+dp(16),dp(14),i.getSystemWindowInsetBottom()+dp(8));
-            return i;
+            windowInsets=i;
+            applyInsets();
+            // The root consumes the insets once; the WebView must not add them again.
+            if(Build.VERSION.SDK_INT>=30)return WindowInsets.CONSUMED;
+            return i.consumeSystemWindowInsets().consumeStableInsets();
         });
+        layout.getViewTreeObserver().addOnGlobalLayoutListener(this::applyInsets);
         setContentView(layout);
         vault=new Vault(this);transfers=new Transfers(this);
         device=getPreferences(0).getString("device",UUID.randomUUID().toString());
@@ -257,13 +284,13 @@ public class MainActivity extends Activity {
                     ready=true;palette();render();files();
                 }
             });
-            layout.addView(shell,-1,-1);
+            layout.addView(shell,new LinearLayout.LayoutParams(-1,0,1));
             layout.requestApplyInsets();
             try(InputStream in=getAssets().open("index.html")){
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 byte[] buf=new byte[8192];int n;
                 while((n=in.read(buf))>0)bytes.write(buf,0,n);
-                shell.loadDataWithBaseURL("https://pocket.invalid/",bytes.toString("UTF-8").replace("<html lang=",dark?"<html class=dark lang=":"<html lang="),"text/html","UTF-8",null);
+                shell.loadDataWithBaseURL("https://pocket.invalid/",bytes.toString("UTF-8").replace("<html lang=",dark?"<html class='dark android-native' lang=":"<html class='android-native' lang="),"text/html","UTF-8",null);
             }catch(Exception e){hint("界面加载失败");}
             return;
         }
@@ -281,11 +308,15 @@ public class MainActivity extends Activity {
         }
         @android.webkit.JavascriptInterface public void browse(String json){
             ui.post(()->{
-                if(busy||shell==null||drive.ticket==null)return;
+                if(shell==null||drive.ticket==null)return;
                 try{
                     JSONObject q=new JSONObject(json);
                     JSONObject r=q.optJSONObject("row");
-                    switch(q.getString("op")){
+                    String op=q.getString("op");
+                    if(op.equals("open")){openViewer(r);return;}
+                    if(op.equals("external")){ExternalOpen.start(MainActivity.this,r);return;}
+                    if(busy)return;
+                    switch(op){
                     case "jump":
                         JSONArray route=q.getJSONArray("path");
                         dirs.clear();for(int n=0;n<route.length();n++)dirs.push(route.getJSONObject(n));
@@ -335,7 +366,7 @@ public class MainActivity extends Activity {
                     case "mkdir":input(null);break;
                     case "upload":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);break;
                     case "logout":if(transfers.count>0||transfers.scanning){hint("请等待传输完成");return;}confirm("退出本机登录并重置目录授权？云端文件会保留。",()->{
-                        epoch++;transfers.clearParts();transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";drive.avatar="";profileAsked=false;vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
+                        epoch++;ExternalOpen.delete(new File(getCacheDir(),"external"));transfers.clearParts();transfers.list.clear();transfers.reset();thumbs.reset();thumbs.cache.evictAll();drive.nick="";drive.account="";drive.avatar="";profileAsked=false;vault.clear();drive.ticket=null;dirs.clear();mode=null;data.clear();jobs=new JSONArray();
                         layout.removeAllViews();shell.destroy();shell=null;ready=false;login();layout.requestApplyInsets();
                     });break;
                 }
@@ -348,6 +379,8 @@ public class MainActivity extends Activity {
     }
     Viewer viewer;
     void openViewer(JSONObject row){
+        if(row==null||drive.ticket==null)return;
+        if(viewer!=null&&viewer.isShowing())viewer.dismiss();
         viewer=new Viewer(this,drive,row,()->actions(row));
         viewer.setOnDismissListener(d->{if(viewer==d)viewer=null;});
         viewer.show();
@@ -359,14 +392,15 @@ public class MainActivity extends Activity {
     }
     void actions(JSONObject row){
         String[] options=folder(row)?new String[]{"重命名","复制","移动","删除"}:
-            new String[]{"重命名","复制","移动","删除","下载到…"};
+            new String[]{"重命名","复制","移动","删除","下载到…","用其他应用打开"};
         new AlertDialog.Builder(this).setTitle(name(row)).setItems(options,(d,i)->{
             switch(i){
                 case 0:input(row);break;
                 case 1:case 2:source=row;mode=options[i];files();break;
                 case 3:confirm("确认从云端删除「"+name(row)+"」"+(folder(row)?"及其全部内容":"")+"？",()->
                     task("正在删除…",()->{drive.api("file/delete","file_id",id(row));return ()->{js("libraryDeleted("+JSONObject.quote(id(row))+")");files();};}));break;
-                case 4:saveCopy(row);
+                case 4:saveCopy(row);break;
+                case 5:ExternalOpen.start(this,row);break;
             }
         }).show();
     }

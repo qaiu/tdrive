@@ -14,7 +14,9 @@ function pick(i) {
   tab.value = i;
   if (i < 2) s.kind = i === 0 ? 1 : 0;
 }
-const tabs = computed(() => (mobile ? ["下载", "上传", "备份"] : ["下载", "上传"]));
+const tabs = computed(() =>
+  mobile ? ["下载", "上传", "备份"] : ["下载", "上传"],
+);
 const active = ["传输中", "等待中", "处理中", "保存中"];
 const kindJobs = computed(() =>
   tab.value === 2
@@ -29,9 +31,15 @@ const totalSpeed = computed(() =>
   kindJobs.value.reduce((n, j) => n + (j.state === "传输中" ? j.speed || 0 : 0), 0),
 );
 const connections = computed(() =>
-  kindJobs.value.reduce((n, j) => n + (j.state === "传输中" ? j.workers || 0 : 0), 0),
+  kindJobs.value.reduce(
+    (n, j) => n + (j.state === "传输中" ? j.workers || 0 : 0),
+    0,
+  ),
 );
-const engine = computed(() => kindJobs.value.find((j) => j.state === "传输中" && j.engine)?.engine || "");
+const engine = computed(
+  () =>
+    kindJobs.value.find((j) => j.state === "传输中" && j.engine)?.engine || "",
+);
 
 // Speed history for the sparkline, sampled from real job speeds.
 const samples = ref(Array(40).fill(0));
@@ -62,10 +70,14 @@ const spark = computed(() => {
 });
 
 function change(j, action, limit) {
-  if (action === "cancel" && !confirm("取消下载并清理临时分片？")) return;
+  if (
+    action === "cancel" &&
+    !confirm(j.kind === 0 ? "取消上传？" : "取消下载并清理临时分片？")
+  )
+    return;
   if (mobile)
     return act(action === "cancel" ? "cancelDownload" : action, j.index);
-  act("task", { key: j.key, action, limit });
+  return act("task", { key: j.key, action, limit, upload: j.kind === 0 });
 }
 function percent(j) {
   if (j.state === "已完成") return 100;
@@ -76,8 +88,15 @@ function eta(j) {
   if (j.state !== "传输中" || !(j.speed > 0) || !(j.total > 0)) return "";
   const sec = Math.max(0, Math.round((j.total - (j.bytes || 0)) / j.speed));
   if (sec < 60) return "剩余 " + sec + " 秒";
-  if (sec < 3600) return "剩余 " + Math.floor(sec / 60) + " 分 " + (sec % 60) + " 秒";
-  return "剩余 " + Math.floor(sec / 3600) + " 小时 " + Math.floor((sec % 3600) / 60) + " 分";
+  if (sec < 3600)
+    return "剩余 " + Math.floor(sec / 60) + " 分 " + (sec % 60) + " 秒";
+  return (
+    "剩余 " +
+    Math.floor(sec / 3600) +
+    " 小时 " +
+    Math.floor((sec % 3600) / 60) +
+    " 分"
+  );
 }
 function detail(j) {
   const parts = [];
@@ -93,18 +112,39 @@ function label(j) {
   return j.state;
 }
 const icon = (j) => format({ name: j.name || "", folder: false });
-const controllable = (j) => j.key && !["已完成", "已取消"].includes(j.state);
-const downloadControls = (j) => j.kind === 1 && !!j.key && !["已完成", "已取消"].includes(j.state);
-const canPauseAll = computed(
-  () => tab.value === 0 && !mobile && running.value.some((j) => j.key && ["传输中", "等待中"].includes(j.state)),
+const transferControls = (j) =>
+  !!j.key &&
+  !["已完成", "已取消"].includes(j.state) &&
+  !(j.kind === 0 && j.state === "处理中") &&
+  !(mobile && j.state === "保存中");
+const canPauseAll = computed(() =>
+  running.value.some((j) => j.key && ["传输中", "等待中"].includes(j.state)),
 );
-const canResumeAll = computed(
-  () => tab.value === 0 && !mobile && running.value.some((j) => j.key && j.state === "已暂停"),
+const canResumeAll = computed(() =>
+  running.value.some((j) => j.key && j.state === "已暂停"),
 );
+async function changeAll(action) {
+  if (mobile) {
+    const wanted = action === "pause" ? ["传输中", "等待中"] : ["已暂停"];
+    for (const j of running.value.filter(
+      (j) => j.key && wanted.includes(j.state),
+    ))
+      await change(j, action);
+    return;
+  }
+  await act("task", { key: "*", action, upload: tab.value !== 0 });
+}
 async function clearDone() {
   if (!mobile && tab.value === 1 && window.go?.main?.App?.ClearUploads) {
     await window.go.main.App.ClearUploads();
-    s.jobs = s.jobs.filter((j) => !(j.kind === 0 && j.key?.startsWith("u") && ["已完成", "失败"].includes(j.state)));
+    s.jobs = s.jobs.filter(
+      (j) =>
+        !(
+          j.kind === 0 &&
+          j.key?.startsWith("u") &&
+          ["已完成", "失败", "已取消"].includes(j.state)
+        ),
+    );
   }
   s.jobs = s.jobs.filter((j) => !finished.value.includes(j));
 }
@@ -154,8 +194,12 @@ async function clearDone() {
       <div class="group-head">
         <h3>{{ tab === 0 ? "下载中" : tab === 1 ? "上传中" : "备份中" }} <small>{{ running.length }}</small></h3>
         <span class="group-actions">
-          <button v-if="canPauseAll" @click="change({ key: '*' }, 'pause')">全部暂停</button>
-          <button v-if="canResumeAll" @click="change({ key: '*' }, 'resume')">全部继续</button>
+          <button v-if="canPauseAll" @click="changeAll('pause')">
+            全部暂停
+          </button>
+          <button v-if="canResumeAll" @click="changeAll('resume')">
+            全部继续
+          </button>
         </span>
       </div>
       <div class="job" v-for="job in running" :key="(job.key || '') + ':' + (job.index ?? '') + ':' + job.name">
@@ -170,8 +214,16 @@ async function clearDone() {
           <div class="job-line sub">
             <small>{{ label(job) }}<template v-if="detail(job)"> · {{ detail(job) }}</template></small>
           </div>
+          <small
+            v-if="
+              job.note &&
+              job.kind === 0 &&
+              (job.state === '已暂停' || job.note.endsWith('已从头重新上传'))
+            "
+            >{{ job.note }}</small
+          >
         </div>
-        <div class="job-ctl" v-if="downloadControls(job)">
+        <div class="job-ctl" v-if="transferControls(job)">
           <button
             v-if="['传输中', '等待中'].includes(job.state)"
             class="round"
@@ -188,7 +240,7 @@ async function clearDone() {
             <Icon name="close-circle" />
           </button>
           <select
-            v-if="!mobile && s.engines.aria && !s.builtin"
+            v-if="job.kind === 1 && !mobile && s.engines.aria && !s.builtin"
             aria-label="任务限速"
             :value="job.limit"
             @change="change(job, 'limit', Number($event.target.value))"
@@ -212,8 +264,18 @@ async function clearDone() {
             <span class="job-name" :title="job.name">{{ job.name }}</span>
           </div>
           <small
-            >{{ job.state.startsWith("失败") ? job.state : (job.kind === 1 ? "已下载到本地" : "已上传") }}{{
-              job.total > 0 ? " · " + size(job.total) : job.bytes ? " · " + size(job.bytes) : ""
+            >{{
+              job.state.startsWith("失败") || job.state === "已取消"
+                ? job.state
+                : job.kind === 1
+                  ? "已下载到本地"
+                  : "已上传"
+            }}{{
+              job.total > 0
+                ? " · " + size(job.total)
+                : job.bytes
+                  ? " · " + size(job.bytes)
+                  : ""
             }}<template v-if="job.error"> · {{ job.error }}</template></small
           >
           <ProgressBar
@@ -225,7 +287,7 @@ async function clearDone() {
           />
         </div>
         <button
-          v-if="!job.key && job.index != null && job.state.startsWith('失败')"
+          v-if="mobile && job.index != null && job.state.startsWith('失败')"
           @click="act('retry', job.index)"
         >
           重试

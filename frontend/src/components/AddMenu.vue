@@ -80,7 +80,7 @@ function select(action) {
 }
 .mobile .add-anchor {
   right: 20px;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--bottom-nav, 60px) + 12px);
 }
 .add-button {
   display: grid;

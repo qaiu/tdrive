@@ -14,7 +14,9 @@ final class Transfers {
     final MainActivity h;
     final ContentResolver resolver;
     final SharedPreferences settings;
-    final ExecutorService files=Executors.newFixedThreadPool(3);
+    final ExecutorService files=Executors.newCachedThreadPool();
+    final List<Job> pending=new ArrayList<>();
+    boolean closed;
     final ExecutorService scan=Executors.newSingleThreadExecutor();
     int count;
     boolean scanning;
@@ -22,22 +24,85 @@ final class Transfers {
     Transfers(MainActivity h){
         this.h=h;resolver=h.getContentResolver();settings=h.getPreferences(0);
     }
-    void close(){clearParts();files.shutdownNow();scan.shutdownNow();h.ui.removeCallbacks(update);}
+    void close(){closed=true;pending.clear();clearParts();files.shutdownNow();scan.shutdownNow();h.ui.removeCallbacks(update);}
     void clearParts(){
-        for(Job j:list)if(j.aria!=null){j.aria.stop(true);j.aria.clean();}
+        for(Job j:list){
+            if(j.aria!=null){j.aria.stop(true);j.aria.clean();}
+            if(j.active)j.d.stopControlled(true,false);
+            if(!j.active||!j.running)j.d.cleanSpool();
+        }
     }
     void control(int i,String action){
         if(i<0||i>=list.size())return;
         Job j=list.get(i);
-        if(j.aria==null||j.state.equals("已完成")||j.state.equals("已取消"))return;
+        if(j.state.equals("已完成")||j.state.equals("已取消")||j.state.equals("保存中")||j.d.saving&&j.active)return;
+        if(j.kind==0&&j.d.finishing)return;
+        boolean cancel=action.equals("cancel");
+        if(!cancel&&!action.equals("pause")&&!action.equals("resume"))return;
+        Drive d=j.d;
         if(action.equals("resume")){
-            if(!j.active){j.aria.paused=false;queue(j);}
-        }else{
-            boolean cancel=action.equals("cancel");
-            j.aria.stop(cancel);
-            if(!j.active&&cancel)j.aria.clean();
+            if(!j.state.equals("已暂停"))return;
+            if(j.running||pending.contains(j)){
+                if(j.resumeAfterStop)return;
+                if(j.kind==1||j.restartUpload){
+                    // The worker is exiting; restart it when it has stopped.
+                    j.resumeAfterStop=true;
+                    return;
+                }
+                j.released=false;
+                d.continueControlled();
+                if(j.aria!=null&&j.aria.paused){j.aria.paused=false;}
+                j.state="传输中";
+                refresh();pump();
+                return;
+            }
+            if(!j.active){
+                if(j.aria!=null)j.aria.paused=false;
+                queue(j);
+            }
+            return;
+        }
+        if(!cancel&&!j.active)return;
+        if(!cancel&&j.state.startsWith("失败"))return;
+        j.resumeAfterStop=false;
+        if(!j.active){
+            if(cancel){
+                j.state="已取消";
+                if(j.aria!=null)j.aria.clean();
+                d.cleanSpool();
+            }
+            refresh();return;
+        }
+        if(pending.remove(j)){
             j.state=cancel?"已取消":"已暂停";
-            refresh();
+            if(j.aria!=null){j.aria.stop(cancel);if(cancel)j.aria.clean();}
+            if(cancel){d.cleanSpool();}
+            j.active=false;count--;
+            refresh();pump();return;
+        }
+        Aria a=j.aria;
+        if(a!=null){
+            a.stop(cancel);
+            if(cancel)d.stopControlled(true,false);
+        }else{
+            boolean hold=j.kind==0&&!cancel;
+            d.stopControlled(cancel,hold);
+            if(hold){
+                d.note="继续时接着上传；若存储服务器断开连接，将从头重新上传";
+                j.released=true;
+            }
+        }
+        j.state=cancel?"已取消":"已暂停";
+        refresh();pump();
+    }
+    void pump(){
+        if(closed)return;
+        int running=0;
+        for(Job j:list)if(j.running&&!j.released)running++;
+        while(running<3&&!pending.isEmpty()){
+            Job j=pending.remove(0);
+            j.running=true;j.released=false;running++;
+            files.execute(j::run);
         }
     }
     String path(String key){return settings.getString(key,"");}
@@ -77,31 +142,56 @@ final class Transfers {
         volatile String engine="";
         volatile boolean active;
         long sampleAt,sampleBytes,speed;
+        volatile boolean running,released;
+        boolean resumeAfterStop;
+        volatile boolean restartUpload;
         void download()throws Exception{
-            if(!settings.getBoolean("useBuiltin",false)&&Aria.binary(h).canExecute()){
-                if(aria==null)aria=new Aria(h,d);
+            d.checkDownload();
+            boolean builtinPartial=d.spool.exists()&&!d.spoolComplete&&d.spoolTotal>=0;
+            if(!builtinPartial&&!d.spoolComplete&&!settings.getBoolean("useBuiltin",false)&&Aria.binary(h).canExecute()){
+                synchronized(d.gate){
+                    d.checkDownload();
+                    if(aria==null){
+                        aria=new Aria(h,d);
+                        if(d.paused||d.cancelled)aria.stop(d.cancelled);
+                    }
+                }
                 engine="aria2";
                 Aria task=aria;
                 boolean ok=task.run(id,settings.getInt("threads",4));
-                if(task.paused)return;
+                if(task.paused)throw new Drive.Stopped();
+                d.checkDownload();
                 if(ok){
+                    synchronized(d.gate){
+                        d.checkDownload();
+                        d.saving=true;
+                        aria=null;
+                    }
                     state="保存中";
-                    aria=null;
                     try(InputStream in=new FileInputStream(task.part)){
                         d.stream(in,Drive.output(resolver,uri),false);
                     }finally{task.clean();}
                     return;
                 }
             }
+            d.checkDownload();
             if(aria!=null){aria.clean();aria=null;}
             engine="内置分段";
+            d.onSaving=()->state="保存中";
             d.download(id,resolver,uri);
         }
-        Job(int k,String n){kind=k;name=n;d.ticket=h.drive.ticket;}
+        Job(int k,String n){
+            kind=k;name=n;d.ticket=h.drive.ticket;d.controlled=true;
+            if(k==1)d.spool=new File(h.getCacheDir(),"download-"+UUID.randomUUID()+".part");
+        }
         void run(){
+            String result;
             try{
-                state="传输中";
+                if(d.cancelled)throw new Drive.Stopped();
+                if(!(kind==0&&d.paused))state="传输中";
+                if(kind==0&&d.paused)state="已暂停";
                 if(kind==1){
+                    d.checkDownload();
                     if(uri==null){
                         Uri root=Uri.parse(tree);
                         uri=DocumentsContract.createDocument(resolver,DocumentsContract.buildDocumentUriUsingTree(root,DocumentsContract.getTreeDocumentId(root)),
@@ -110,29 +200,63 @@ final class Transfers {
                     }
                     download();
                 }else{
+                    d.uploadGate();
                     try(Cursor c=resolver.query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                         if(c==null||!c.moveToFirst())throw new Drive.Failure("无法读取文件");
                         name=c.getString(0);
                         d.expected=c.isNull(1)?-1:c.getLong(1);
                     }
                     if(d.expected<0)try(android.os.ParcelFileDescriptor fd=resolver.openFileDescriptor(uri,"r")){d.expected=fd.getStatSize();}
+                    d.resetInterruptedUpload();
                     try(InputStream in=resolver.openInputStream(uri)){
                         if(in==null)throw new IOException();
+                        if(restartUpload)d.note="暂停期间连接已断开，已从头重新上传";
                         d.upload(dir,name,d.expected,in);
                     }
                     d.transferred=d.expected;
                 }
-                state="已完成";
+                result="已完成";
             }catch(Exception e){
-                state="失败 · "+(e instanceof Drive.Failure?e.getMessage():e instanceof SecurityException?"目录权限失效":e.getClass().getSimpleName());
-            }
-            h.ui.post(()->{
-                if(h.isDestroyed())return;
-                if(aria!=null&&aria.paused){
-                    state=aria.cancelled?"已取消":"已暂停";
-                    if(aria.cancelled)aria.clean();
+                Aria a=aria;
+                if(d.cancelled||a!=null&&a.cancelled){
+                    result="已取消";
+                }else if(kind==0&&e instanceof Drive.UploadDisconnected){
+                    restartUpload=true;
+                    d.transferred=0;
+                    d.note="暂停期间连接已断开，继续后将从头重新上传";
+                    result=d.paused?"已暂停":"重新上传";
+                }else if(d.paused||a!=null&&a.paused){
+                    result="已暂停";
+                }else{
+                    result="失败 · "+(e instanceof Drive.Failure?e.getMessage():e instanceof SecurityException?"目录权限失效":e.getClass().getSimpleName());
                 }
-                active=false;count--;refresh();
+            }
+            final String outcome=result;
+            if(kind==1&&d.spool!=null&&!d.spoolComplete&&d.spool.exists()&&!outcome.equals("已完成")&&aria==null)
+                d.transferred=d.spool.length();
+            h.ui.post(()->{
+                running=false;released=false;
+                if(h.isDestroyed()){
+                    d.cleanSpool();
+                    if(aria!=null)aria.clean();
+                    return;
+                }
+                String finalState=outcome;
+                if(!outcome.equals("已完成")&&(d.cancelled||aria!=null&&aria.cancelled))finalState="已取消";
+                state=finalState;
+                if(finalState.equals("已取消")||finalState.equals("已完成")){
+                    d.cleanSpool();
+                    if(aria!=null)aria.clean();
+                }
+                active=false;count--;
+                boolean again=(resumeAfterStop&&finalState.equals("已暂停"))||finalState.equals("重新上传");
+                resumeAfterStop=false;
+                if(again&&!closed){
+                    if(aria!=null)aria.paused=false;
+                    state="已暂停";
+                    queue(this);
+                }
+                refresh();pump();
             });
         }
     }
@@ -145,7 +269,7 @@ final class Transfers {
             Aria a=j.aria;
             String state=j.state;
             if(j.kind==0&&state.equals("传输中")&&j.d.finishing)state="处理中";
-            long speed=a==null?0:a.speed;
+            long speed=a==null||!state.equals("传输中")?0:a.speed;
             if(a==null){
                 long now=android.os.SystemClock.elapsedRealtime(),bytes=j.d.transferred;
                 if(j.sampleAt==0||!state.equals("传输中")){j.sampleAt=now;j.sampleBytes=bytes;if(!state.equals("传输中"))j.speed=0;}
@@ -156,7 +280,7 @@ final class Transfers {
                 }
                 speed=state.equals("传输中")?j.speed:0;
             }
-            try{h.jobs.put(Drive.args("index",i,"key",a==null?"":"a"+i,"engine",j.engine,
+            try{h.jobs.put(Drive.args("index",i,"key",j.kind==0?"u"+i:"a"+i,"note",j.d.note,"engine",j.engine,
                 "workers",a==null?0:a.workers,"speed",speed,"kind",j.kind,"state",state,"name",j.name,"bytes",j.d.transferred,"total",j.d.expected));}catch(Exception ignored){}
         }
         h.js("transfer("+h.jobs+")");
@@ -164,8 +288,25 @@ final class Transfers {
         else if(!scanning&&!h.busy&&h.drive.ticket!=null)h.files();
     }
     void queue(Job job){
-        if(job.active)return;job.active=true;count++;job.state="等待中";job.d.transferred=0;job.d.finishing=false;job.speed=0;job.sampleAt=0;
-        files.execute(job::run);
+        if(job.active||closed)return;
+        boolean resume=job.state.equals("已暂停");
+        job.active=true;count++;job.d.finishing=false;job.d.saving=false;job.speed=0;job.sampleAt=0;
+        job.d.resetControl();
+        if(!resume){
+            job.d.transferred=0;
+            job.restartUpload=false;
+            job.d.note="";
+            job.d.cleanSpool();
+        }else if(job.kind==0){
+            job.d.transferred=0;
+        }
+        if(job.aria!=null){
+            job.aria.paused=false;
+            if(!resume)job.aria.cancelled=false;
+        }
+        job.state="等待中";
+        pending.add(job);
+        pump();
         h.ui.removeCallbacks(update);h.ui.post(update);
     }
     void retry(int i){

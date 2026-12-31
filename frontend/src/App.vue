@@ -199,6 +199,9 @@ watch(
         <button style="float: right" @click="s.dialog = null">关闭</button>
         <template v-if="s.dialog.type === 'preview'"
           ><button @click="action('download', s.dialog.row)">下载</button>
+          <button @click="action('external', s.dialog.row)">
+            用其他应用打开
+          </button>
           <h3>{{ s.dialog.row.name }}</h3>
           <Preview :row="s.dialog.row"
         /></template>

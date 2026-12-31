@@ -123,7 +123,7 @@ function clear() {
 }
 .agent.mobile {
   right: 88px;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--bottom-nav, 60px) + 12px);
 }
 .agent-toggle {
   display: grid;
@@ -133,13 +133,21 @@ function clear() {
   padding: 0;
   border-radius: 18px;
   color: #fff;
+  border: 0;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
   background: linear-gradient(145deg, #8f7bff, #5a45e0);
-  box-shadow:
-    0 7px 18px #4a35c04d,
-    inset 0 1px 1px #ffffff59;
+  box-shadow: 0 7px 18px #4a35c04d;
 }
-.agent-toggle:hover {
-  filter: brightness(1.07);
+.agent-toggle:hover,
+.agent-toggle:focus,
+.agent-toggle:active {
+  outline: none;
+  border: 0;
+  background: linear-gradient(145deg, #8f7bff, #5a45e0);
+  box-shadow: 0 7px 18px #4a35c04d;
   color: #fff;
 }
 .agent-panel {
@@ -158,7 +166,7 @@ function clear() {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--bottom-nav, 60px) + 76px);
   width: auto;
   height: min(480px, calc(100vh - 230px));
 }

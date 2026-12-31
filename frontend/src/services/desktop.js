@@ -41,7 +41,8 @@ function mergeUploads(jobs) {
   // Refresh the folder listing once a batch of uploads has finished.
   if (wasActive && jobs.length && jobs.every(done)) refresh().catch(() => {});
 }
-const done = (j) => j.state === "已完成" || j.state === "失败";
+const done = (j) =>
+  j.state === "已完成" || j.state === "失败" || j.state === "已取消";
 async function loadUser() {
   if (!api().UserInfo) return;
   try {
@@ -144,8 +145,26 @@ async function uploadAction(action, index) {
   }
   return refresh();
 }
+export async function controlUpload(key, action) {
+  await api().ChangeUpload(key, action);
+  await syncUploads();
+}
 export function desktop(action, index) {
   if (action === "skin") return theme(index);
+  // Transfer controls must remain available while other work is in progress.
+  if (action === "task") {
+    return (async () => {
+      try {
+        if (index.upload) await controlUpload(index.key, index.action);
+        else {
+          await api().ChangeDownload(index.key, index.action, index.limit || 0);
+          await syncDownloads();
+        }
+      } catch (e) {
+        feedback(String(e));
+      }
+    })();
+  }
   if (action === "invite") return api()?.Invite();
   const row =
     (action === "download" || action === "delete") && typeof index === "object"
@@ -303,9 +322,7 @@ export function desktop(action, index) {
           ),
         );
         return;
-      case "task":
-        await api().ChangeDownload(index.key, index.action, index.limit || 0);
-        return syncDownloads();
+
       case "download":
         await api().Download(row.file_id, row.name, Number(row.size) || 0);
         s.kind = 1;

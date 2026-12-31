@@ -81,6 +81,7 @@ func (a *App) storeTicket(t string) (string, error) {
 	return "ok", nil
 }
 func (a *App) Logout() error {
+	a.cancelUploads()
 	a.player.stop()
 	a.queue.stop()
 	a.mu.Lock()

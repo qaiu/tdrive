@@ -161,7 +161,31 @@ export function openItem(r) {
     s.dialog = { type: "preview", row: r };
     return;
   }
-  menu(r);
+  return openExternal(r);
+}
+let externalOpening = false;
+export async function openExternal(r) {
+  if (mobile) return browse("external", r);
+  if (externalOpening) {
+    s.status = "正在准备另一个文件，请稍候";
+    return;
+  }
+  externalOpening = true;
+  const message = "正在准备文件 · " + r.name;
+  s.status = message;
+  try {
+    await api().OpenExternal(
+      r.file_id,
+      r.name,
+      Number(r.size) || 0,
+      String(r.modify_time ?? ""),
+    );
+    if (s.status === message) s.status = "";
+  } catch (e) {
+    s.status = "打开失败 · " + String(e);
+  } finally {
+    externalOpening = false;
+  }
 }
 export function deleted(id) {
   for (const k of ["items", "stars", "recent"])
@@ -178,6 +202,8 @@ export function menu(r) {
 }
 export function action(a, r) {
   s.dialog = null;
+  if (a === "external") return openExternal(r);
+  if (a === "preview") return openItem(r);
   if (a === "delete" && mobile) return browse("delete", r);
   if (a === "delete") return act("delete", r);
   if (a === "star") return toggleStar(r);
