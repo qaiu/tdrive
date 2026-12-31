@@ -134,7 +134,8 @@ def darwin():
             flags += ["-change",entry,"@loader_path/"+path.name]
         if flags:
             sp.check_call(["install_name_tool",*flags,target])
-        sp.check_call(["lipo","-verify_arch","arm64" if arch=="arm64" else "x86_64",target])
+        # lipo requires the input file before the command.
+        sp.check_call(["lipo",target,"-verify_arch","arm64" if arch=="arm64" else "x86_64"])
         sp.check_call(["codesign","--force","--sign","-",target])
     for item in roots:
         stage(item)
